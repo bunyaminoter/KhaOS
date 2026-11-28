@@ -1,0 +1,55 @@
+"""LLM provider factory and exports."""
+
+from __future__ import annotations
+
+from khaos_brain.config import BrainSettings, resolve_gemini_key
+from khaos_brain.llm.base import (
+    Conversation,
+    LLMError,
+    LLMProvider,
+    LLMResponse,
+    LLMUnavailableError,
+    ToolCall,
+)
+from khaos_brain.llm.fake import FakeLLMProvider
+from khaos_brain.llm.gemini import GeminiProvider
+from khaos_brain.llm.ollama import OllamaProvider
+
+
+def create_provider(settings: BrainSettings) -> LLMProvider:
+    """Instantiate the configured LLMProvider from BrainSettings."""
+    if settings.provider == "ollama":
+        return OllamaProvider(
+            base_url=settings.ollama_url,
+            model=settings.ollama_model,
+            timeout_s=settings.llm_timeout_s,
+        )
+    if settings.provider == "gemini":
+        api_key = resolve_gemini_key(settings)
+        if not api_key:
+            raise ValueError(
+                "Gemini sağlayıcısı seçildi ancak GEMINI_API_KEY ortam değişkeni "
+                "veya brain.json içinde gemini_api_key tanımlı değil."
+            )
+        return GeminiProvider(
+            api_key=api_key,
+            model=settings.gemini_model,
+            timeout_s=settings.llm_timeout_s,
+        )
+    if settings.provider == "fake":
+        return FakeLLMProvider()
+    raise ValueError(f"Unsupported LLM provider: {settings.provider}")
+
+
+__all__ = [
+    "Conversation",
+    "FakeLLMProvider",
+    "GeminiProvider",
+    "LLMError",
+    "LLMProvider",
+    "LLMResponse",
+    "LLMUnavailableError",
+    "OllamaProvider",
+    "ToolCall",
+    "create_provider",
+]

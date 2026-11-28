@@ -1,0 +1,103 @@
+"""Configuration loading and credential resolution for KhaOS Brain."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel
+
+
+def get_config_dir() -> Path:
+    """Resolve configuration directory, allowing KHAOS_CONFIG_DIR override."""
+    override = os.environ.get("KHAOS_CONFIG_DIR")
+    if override:
+        return Path(override)
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        return Path(appdata) / "KhaOS"
+    return Path.home() / ".config" / "KhaOS"
+
+
+def get_brain_config_path() -> Path:
+    """Return path to brain.json."""
+    return get_config_dir() / "brain.json"
+
+
+class BrainSettings(BaseModel):
+    """Runtime settings for KhaOS Brain."""
+
+    core_url: str = "ws://127.0.0.1:8765/ws"
+    core_token: str | None = None
+    provider: Literal["ollama", "gemini", "fake"] = "ollama"
+    ollama_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen2.5:7b"
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_api_key: str | None = None
+    max_tool_rounds: int = 5
+    history_turns: int = 8
+    llm_timeout_s: float = 60.0
+    stt_model: str = "large-v3-turbo"
+    stt_device: str = "cuda"
+    stt_compute_type: str = "float16"
+    language: str = "tr"
+    wake_word_model: str = "hey_jarvis"
+    wake_threshold: float = 0.5
+    ptt_hotkey: str = "<ctrl>+<alt>+k"
+    tts_voice: str = "tr-TR-EmelNeural"
+    silence_ms: int = 800
+    max_record_s: float = 10.0
+    mic_device: int | str | None = None
+    log_level: str = "INFO"
+
+
+def save_brain_settings(settings: BrainSettings, path: Path | None = None) -> Path:
+    """Persist Brain settings to disk as JSON."""
+    target = path or get_brain_config_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(settings.model_dump_json(indent=2), encoding="utf-8")
+    return target
+
+
+def load_brain_settings(path: Path | None = None) -> BrainSettings:
+    """Load BrainSettings from brain.json, creating defaults on first run."""
+    target = path or get_brain_config_path()
+    if not target.exists():
+        settings = BrainSettings()
+        save_brain_settings(settings, target)
+        return settings
+
+    raw = json.loads(target.read_text(encoding="utf-8"))
+    return BrainSettings.model_validate(raw)
+
+
+def resolve_core_token(settings: BrainSettings) -> str:
+    """Resolve KhaOS Core token from env, Brain settings, or sibling config.json."""
+    env_token = os.environ.get("KHAOS_TOKEN")
+    if env_token:
+        return env_token
+
+    if settings.core_token:
+        return settings.core_token
+
+    core_cfg = get_config_dir() / "config.json"
+    if core_cfg.exists():
+        try:
+            raw = json.loads(core_cfg.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"Failed to read Core config at {core_cfg}: {exc}") from exc
+        token = raw.get("token")
+        if isinstance(token, str) and token:
+            return token
+
+    raise RuntimeError(
+        "KhaOS Core auth token not found. Set KHAOS_TOKEN, configure 'core_token' in "
+        f"{get_brain_config_path()}, or run khaos-core once to generate {core_cfg}."
+    )
+
+
+def resolve_gemini_key(settings: BrainSettings) -> str | None:
+    """Resolve Gemini API key from environment variable or Brain settings."""
+    return os.environ.get("GEMINI_API_KEY") or settings.gemini_api_key

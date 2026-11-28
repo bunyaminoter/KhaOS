@@ -7,7 +7,7 @@
 | Modül | Konum | Teknoloji | Durum |
 | :--- | :--- | :--- | :--- |
 | **KhaOS Core** | [`core/`](core/) | Python 3.11, FastAPI, WebSockets, UDP, pynput, pycaw | Faz 1 (Aktif) |
-| **KhaOS Brain** | `core/` (eklenti) | openWakeWord, Faster-Whisper (CUDA), Ollama / LLM, Edge-TTS | Faz 2 (Planlandı) |
+| **KhaOS Brain** | [`brain/`](brain/) | Python 3.11, openWakeWord, Faster-Whisper (CUDA), Ollama / Gemini, Edge-TTS | Faz 2 (Aktif) |
 | **KhaOS Pulse** | [`pulse/`](pulse/) | Flutter (Android), UDP/WS, Gyroscope, MediaSession Bridge | Faz 3 (Planlandı) |
 | **KhaOS Link** | `core/` + `pulse/` | QR eşleştirme, şifreli yerel iletişim, System Tray | Faz 4 (Planlandı) |
 

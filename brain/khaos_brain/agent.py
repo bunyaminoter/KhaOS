@@ -1,0 +1,189 @@
+"""KhaOS Brain Agent — LLM tool-calling loop with safe confirmation flow."""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from khaos_brain.config import BrainSettings
+from khaos_brain.llm.base import Conversation, LLMError, LLMProvider, LLMUnavailableError, ToolCall
+from khaos_brain.tools import ToolSpec, build_tool_specs, decode_name
+
+logger = logging.getLogger(__name__)
+
+SYSTEM_PROMPT = (
+    "Sen KhaOS'sun, kullanıcının Windows bilgisayarını kontrol eden sesli asistansın. "
+    "Yanıtların sesli okunacak: kısa (1-2 cümle), Türkçe, markdown veya emoji kullanma. "
+    "Bilgisayarda işlem gerektiren her istekte araçları kullan, sonuç uydurma. "
+    "Uygulama adları için önce apps.list kullanılabilir. "
+    "Tehlikeli işlemlerde onay isteme işini sistem yapar, sen doğrudan aracı çağır."
+)
+
+_APPROVAL_WORDS = frozenset({"evet", "onaylıyorum", "onayla", "tamam", "olur", "yap"})
+_REJECTION_WORDS = frozenset({"hayır", "iptal", "vazgeç", "dur"})
+
+_DANGEROUS_LABELS = {
+    "system.shutdown": "Bilgisayarı kapatma",
+    "system.sleep": "Uyku moduna alma",
+}
+
+
+class CoreBridge(Protocol):
+    """Minimal interface required from KhaOS Core client or test double."""
+
+    async def list_actions(self) -> list[dict[str, Any]]:
+        ...
+
+    async def call(self, name: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        ...
+
+
+@dataclass(frozen=True)
+class PendingConfirmation:
+    """Deferred dangerous action awaiting explicit user confirmation."""
+
+    action_name: str
+    params: dict[str, Any]
+    label: str
+    prompt: str
+
+
+def turkish_lower(text: str) -> str:
+    """Lowercase text using Turkish-aware mapping for İ/I before .lower()."""
+    return text.replace("İ", "i").replace("I", "ı").lower()
+
+
+def _dangerous_action_label(action_name: str, params: dict[str, Any]) -> str:
+    if action_name in _DANGEROUS_LABELS:
+        return _DANGEROUS_LABELS[action_name]
+    if action_name == "apps.close":
+        app_name = str(params.get("name") or "uygulama")
+        return f"{app_name} uygulamasını kapatma"
+    return f"{action_name} işlemi"
+
+
+def _classify_confirmation(text: str) -> bool:
+    """Return True if text unambiguously approves, False on rejection or anything else."""
+    tokens = set(re.findall(r"[^\W_]+", turkish_lower(text)))
+    if tokens & _REJECTION_WORDS:
+        return False
+    return bool(tokens & _APPROVAL_WORDS)
+
+
+class Agent:
+    """Orchestrates user turns, LLM tool calls, Core dispatch, and confirmations."""
+
+    def __init__(self, core: CoreBridge, provider: LLMProvider, settings: BrainSettings) -> None:
+        self._core = core
+        self._provider = provider
+        self._settings = settings
+        self._specs_by_encoded: dict[str, ToolSpec] = {}
+        self._conversation: Conversation | None = None
+        self._pending: PendingConfirmation | None = None
+
+    @property
+    def tool_specs(self) -> list[ToolSpec]:
+        """Return currently loaded ToolSpec objects."""
+        return list(self._specs_by_encoded.values())
+
+    async def start(self) -> None:
+        """Fetch Core action schemas and initialize the LLM conversation."""
+        schemas = await self._core.list_actions()
+        specs = build_tool_specs(schemas)
+        self._specs_by_encoded = {spec.name_encoded: spec for spec in specs}
+        self._conversation = self._provider.new_conversation(SYSTEM_PROMPT, specs)
+        logger.info("Agent initialized with %d tools", len(specs))
+
+    async def handle(self, text: str) -> str:
+        """Process a user text request and return a short Turkish spoken reply."""
+        if self._conversation is None:
+            await self.start()
+        assert self._conversation is not None
+
+        if self._pending is not None:
+            pending = self._pending
+            self._pending = None
+            if _classify_confirmation(text):
+                params = {**pending.params, "confirm": True}
+                logger.info("Executing confirmed dangerous action: %s", pending.action_name)
+                result = await self._core.call(pending.action_name, params)
+                if result.get("ok"):
+                    return f"{pending.label} işlemi başlatıldı."
+                err = result.get("error") or {}
+                msg = err.get("message") or "Bilinmeyen hata"
+                return f"İşlem başarısız oldu: {msg}"
+            return "İptal edildi."
+
+        self._conversation.add_user(text)
+        try:
+            for _ in range(self._settings.max_tool_rounds):
+                response = await self._conversation.generate()
+                if not response.tool_calls:
+                    return response.text or "Tamam."
+
+                tool_results: list[tuple[ToolCall, dict[str, Any]]] = []
+                pending_prompt: str | None = None
+
+                for tc in response.tool_calls:
+                    spec = self._specs_by_encoded.get(tc.name)
+                    if spec is None:
+                        action_name = decode_name(tc.name)
+                        tool_results.append(
+                            (
+                                tc,
+                                {
+                                    "ok": False,
+                                    "error": {
+                                        "code": "unknown_action",
+                                        "message": f"Unknown action: {action_name}",
+                                    },
+                                },
+                            )
+                        )
+                        continue
+
+                    args = dict(tc.arguments)
+                    args.pop("confirm", None)
+
+                    if spec.dangerous:
+                        label = _dangerous_action_label(spec.action_name, args)
+                        prompt = f"{label} işlemi yapılacak. Onaylıyor musun?"
+                        self._pending = PendingConfirmation(
+                            action_name=spec.action_name,
+                            params=args,
+                            label=label,
+                            prompt=prompt,
+                        )
+                        tool_results.append(
+                            (
+                                tc,
+                                {
+                                    "ok": False,
+                                    "error": {
+                                        "code": "confirmation_pending",
+                                        "message": "Kullanıcıdan sesli onay bekleniyor",
+                                    },
+                                },
+                            )
+                        )
+                        pending_prompt = prompt
+                        break
+
+                    result = await self._core.call(spec.action_name, args)
+                    tool_results.append((tc, result))
+
+                self._conversation.add_tool_results(tool_results)
+                if pending_prompt is not None:
+                    return pending_prompt
+
+            return "İsteği tamamlayamadım."
+        except LLMUnavailableError as exc:
+            logger.warning("LLM unavailable: %s", exc)
+            return str(exc)
+        except LLMError as exc:
+            logger.error("LLM error: %s", exc)
+            return f"Yapay zekâ yanıt veremedi: {exc}"
+        finally:
+            self._conversation.trim(self._settings.history_turns)

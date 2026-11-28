@@ -16,9 +16,15 @@ Bu dosya, sohbet uzadığında veya model değiştiğinde (ör. Claude Opus → 
 
 ## 3. Çalıştırma ve Test Komutları
 ```powershell
+# KhaOS Core
 cd C:\Projelerim\KhaOS\core
 .\.venv\Scripts\python -m pytest -q
 .\.venv\Scripts\python -m khaos_core
+
+# KhaOS Brain
+cd C:\Projelerim\KhaOS\brain
+.\.venv\Scripts\python -m pytest -q
+.\.venv\Scripts\python -m khaos_brain --text
 ```
 
 ## 4. Dikkat Edilecek Kritik Kurallar
@@ -30,4 +36,5 @@ cd C:\Projelerim\KhaOS\core
 
 ## 5. Sıradaki İş
 1. Kullanıcının kendi etkileşimli masaüstü PowerShell'inde `mouse.move dx=50 dy=0` duman testini doğrulaması (ajan sandbox'ında Win32 Error 5 nedeniyle bloklanıyor).
-2. **Faz 2 — KhaOS Brain:** `openWakeWord` (*"Hey KhaOS"*), `faster-whisper` (RTX 5050 CUDA Türkçe STT), `ActionRegistry.list_schemas()` tabanlı LLM tool-calling ve `edge-tts` entegrasyonu.
+2. Kullanıcının Ollama'yı (`https://ollama.com/download`) kurup `ollama pull qwen2.5:7b` çektikten sonra `khaos_core` + `khaos_brain --once "ses seviyesi kaç?"` ve canlı sesli mod (mikrofon/hoparlör/PTT) testlerini doğrulaması (`winget` sandbox'ta 0 baytta takıldığı için ajan ortamında kurulamadı).
+3. **Faz 3 — KhaOS Pulse:** `pulse/` altında Flutter Android istemcisi (düşük gecikmeli UDP Touchpad + Air-Mouse, Android `MediaSession` ile Huawei Watch Fit 2 medya kontrol köprüsü).

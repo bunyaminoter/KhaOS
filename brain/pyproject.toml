@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "khaos-brain"
+version = "0.1.0"
+description = "KhaOS Brain - Voice assistant, STT, wake-word, TTS, and LLM tool-calling client for KhaOS Core."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "websockets>=13.0",
+  "pydantic>=2.7.0",
+  "httpx>=0.27.0",
+  "numpy>=1.26.0",
+]
+
+[project.optional-dependencies]
+voice = [
+  "sounddevice>=0.4.6",
+  "faster-whisper>=1.1.0",
+  "openwakeword>=0.6.0",
+  "edge-tts>=6.1.10",
+  "miniaudio>=1.59",
+  "pynput>=1.7.7",
+]
+cuda = [
+  "nvidia-cublas-cu12",
+  "nvidia-cudnn-cu12>=9,<10",
+]
+dev = [
+  "pytest>=8.0.0",
+  "pytest-asyncio>=0.24.0",
+]
+
+[project.scripts]
+khaos-brain = "khaos_brain.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["khaos_brain*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

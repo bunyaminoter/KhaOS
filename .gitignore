@@ -37,6 +37,7 @@ Thumbs.db
 logs/
 *.secret
 config.json
+brain.json
 
 # Large ML Models / Caches (Faz 2+)
 models/

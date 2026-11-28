@@ -20,11 +20,20 @@
 - **UIPI Kısıtı:** Yönetici (Administrator) yetkisiyle çalışan pencereler öndeyken normal yetkili `KhaOS Core` o pencereye input enjekte edemez.
 - **Fare İvmesi:** `SendInput` bağıl fare hareketi Windows "İşaretçi hassasiyetini artır" ayarından etkilenir (Faz 3 touchpad kalibrasyonunda dikkate alınacak).
 
-## Faz 2 — KhaOS Brain (Sesli Asistan & LLM — Planlandı)
-- [ ] Wake-word (`openWakeWord` — *"Hey KhaOS"*)
-- [ ] Yerel Türkçe STT (`faster-whisper` — RTX 5050 CUDA)
-- [ ] LLM Tool-Calling entegrasyonu (`ActionRegistry.list_schemas()` üzerinden)
-- [ ] Doğal Türkçe TTS (`edge-tts` / `piper-tts`)
+## Faz 2 — KhaOS Brain (Sesli Asistan & LLM)
+- [x] `brain/` ayrı paket iskeleti (`khaos-brain` v0.1.0, `brain\.venv` izole kurulum)
+- [x] `CoreClient` (WebSocket `client="brain"`, `list_actions` + `action`/`result` akışı)
+- [x] `tools.py` (noktalı isimlerin `__` ile kodlanması, `confirm` alanının gizlenmesi, Gemini `sanitize_schema`)
+- [x] LLM sağlayıcı soyutlaması (`OllamaProvider` varsayılan `qwen2.5:7b`, `GeminiProvider` `gemini-2.5-flash`, `FakeLLMProvider`) ve `Agent` Türkçe onay akışı
+- [x] Wake-word (`openWakeWord` — varsayılan `hey_jarvis`, özel `.onnx` yolu destekli; push-to-talk `<ctrl>+<alt>+k`)
+- [x] Yerel Türkçe STT (`faster-whisper` `large-v3-turbo`, RTX 5050 CUDA `float16` doğrulandı — `ctranslate2` CUDA device count: 1; CPU `small` `int8` fallback hazır)
+- [x] Doğal Türkçe TTS (`edge-tts` `tr-TR-EmelNeural` + `miniaudio` / `sounddevice`, `NullTTS` fallback)
+- [x] Unit ve WebSocket entegrasyon testleri (`pytest`: 23/23 geçti) ve `scripts/stt_smoke.py` (`Edge-TTS` → `WhisperSTT` CUDA üzerinde `'Ses seviyesini %30 yap.'` olarak doğrulandı)
+
+## Bilinen Durumlar ve Sınırlar (Faz 2)
+- **Ollama Kurulumu:** `winget` üzerinden `Ollama.Ollama` indirmesi 0 baytta takıldığı için ajan ortamında otomatik kurulamadı. Kullanıcının `https://ollama.com/download` üzerinden Ollama'yı kurup `ollama pull qwen2.5:7b` çalıştırdıktan sonra canlı `--once "ses seviyesi kaç?"` testini doğrulaması gerekir.
+- **Canlı Mikrofon / Hoparlör / Global Hotkey:** Fiziksel mikrofon ve hoparlör akışı ile `<ctrl>+<alt>+k` global kısayolu etkileşimli masaüstü oturumunda kullanıcı tarafından doğrulanmalıdır (`sounddevice` sistemde 16 ses cihazı algılamıştır).
+- **Özel "Hey KhaOS" Wake-Word:** `openWakeWord` hazır paketinde bulunmadığı için varsayılan `hey_jarvis` kullanılmaktadır; özel `.onnx` yolu `brain.json` içindeki `wake_word_model` ile verilebilir.
 
 ## Faz 3 — KhaOS Pulse (Flutter Mobil & Watch Fit 2 Köprüsü — Planlandı)
 - [ ] `pulse/` altında `flutter create`

@@ -1,0 +1,150 @@
+"""Tests for Agent tool-calling loop, Turkish confirmation flow, and safety."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from khaos_brain.agent import Agent, turkish_lower
+from khaos_brain.config import BrainSettings
+from khaos_brain.llm.base import LLMResponse, ToolCall
+from khaos_brain.llm.fake import FakeLLMProvider
+
+
+class FakeCoreBridge:
+    """In-memory Core double recording dispatched actions."""
+
+    def __init__(self, schemas: list[dict[str, Any]]) -> None:
+        self.schemas = schemas
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def list_actions(self) -> list[dict[str, Any]]:
+        return self.schemas
+
+    async def call(self, name: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        payload = dict(params or {})
+        self.calls.append((name, payload))
+        return {"ok": True, "data": {"called": name, **payload}}
+
+
+def test_turkish_lower() -> None:
+    assert turkish_lower("EVET İPTAL IŞIK") == "evet iptal ışık"
+
+
+async def test_agent_executes_tool_call_and_returns_reply(sample_schemas) -> None:
+    core = FakeCoreBridge(sample_schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(
+                tool_calls=[ToolCall(id="1", name="volume__set", arguments={"level": 30})]
+            ),
+            LLMResponse(text="Ses seviyesi yüzde otuz yapıldı."),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    reply = await agent.handle("sesi yüzde otuz yap")
+    assert reply == "Ses seviyesi yüzde otuz yapıldı."
+    assert core.calls == [("volume.set", {"level": 30})]
+    assert len(provider.recorded_tool_results) == 1
+    assert provider.recorded_tool_results[0][0][1]["ok"] is True
+
+
+async def test_agent_direct_text_without_tool_call(sample_schemas) -> None:
+    core = FakeCoreBridge(sample_schemas)
+    provider = FakeLLMProvider([LLMResponse(text="Merhaba, nasıl yardımcı olabilirim?")])
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    reply = await agent.handle("merhaba")
+    assert reply == "Merhaba, nasıl yardımcı olabilirim?"
+    assert core.calls == []
+
+
+async def test_agent_dangerous_action_requires_user_confirmation_and_strips_llm_confirm(
+    sample_schemas,
+) -> None:
+    core = FakeCoreBridge(sample_schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="1",
+                        name="system__shutdown",
+                        arguments={"confirm": True, "delay_s": 10},
+                    )
+                ]
+            ),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    prompt = await agent.handle("bilgisayarı kapat")
+    assert "Onaylıyor musun?" in prompt
+    assert core.calls == []
+
+    # Confirm in Turkish with uppercase dotted/dotless characters
+    result = await agent.handle("EVET")
+    assert "başlatıldı" in result
+    assert core.calls == [("system.shutdown", {"delay_s": 10, "confirm": True})]
+
+
+async def test_agent_dangerous_action_rejected(sample_schemas) -> None:
+    core = FakeCoreBridge(sample_schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(id="1", name="apps__close", arguments={"name": "chrome"})
+                ]
+            )
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    prompt = await agent.handle("chrome'u kapat")
+    assert "chrome" in prompt
+    assert core.calls == []
+
+    reply = await agent.handle("hayır")
+    assert reply == "İptal edildi."
+    assert core.calls == []
+
+
+async def test_agent_unknown_tool_reports_error_to_llm(sample_schemas) -> None:
+    core = FakeCoreBridge(sample_schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(tool_calls=[ToolCall(id="1", name="nonexistent__do", arguments={})]),
+            LLMResponse(text="Böyle bir aracım yok."),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    reply = await agent.handle("bunu yap")
+    assert reply == "Böyle bir aracım yok."
+    assert core.calls == []
+    recorded_result = provider.recorded_tool_results[0][0][1]
+    assert recorded_result["ok"] is False
+    assert recorded_result["error"]["code"] == "unknown_action"
+
+
+async def test_agent_stops_at_max_tool_rounds(sample_schemas) -> None:
+    core = FakeCoreBridge(sample_schemas)
+    loop_responses = [
+        LLMResponse(tool_calls=[ToolCall(id=str(i), name="system__stats", arguments={})])
+        for i in range(5)
+    ]
+    provider = FakeLLMProvider(loop_responses)
+    settings = BrainSettings(provider="fake", max_tool_rounds=2, history_turns=4)
+    agent = Agent(core, provider, settings)
+    await agent.start()
+
+    reply = await agent.handle("durumu kontrol et")
+    assert reply == "İsteği tamamlayamadım."
+    assert len(core.calls) == 2
+    assert provider.conversations[0].trim_calls == [4]

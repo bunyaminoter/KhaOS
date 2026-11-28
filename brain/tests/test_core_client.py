@@ -1,0 +1,61 @@
+"""Real WebSocket integration tests between CoreClient and KhaOS Core FastAPI app."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import pytest
+import uvicorn
+
+from khaos_brain.core_client import CoreAuthError, CoreClient
+from khaos_core.actions.context import create_fake_context
+from khaos_core.config import Settings
+from khaos_core.server.app import create_app
+
+
+@asynccontextmanager
+async def _running_core(tmp_path) -> AsyncIterator[tuple[str, str]]:
+    token = "test-token-brain"
+    settings = Settings(host="127.0.0.1", ws_port=0, udp_port=0, token=token)
+    ctx = create_fake_context(settings)
+    app = create_app(settings=settings, ctx=ctx, start_udp=False)
+
+    config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
+    server = uvicorn.Server(config)
+    task = asyncio.create_task(server.serve())
+
+    try:
+        while not server.started:
+            await asyncio.sleep(0.02)
+            if task.done():
+                task.result()
+        port = server.servers[0].sockets[0].getsockname()[1]
+        yield f"ws://127.0.0.1:{port}/ws", token
+    finally:
+        server.should_exit = True
+        await task
+        ctx.close()
+
+
+async def test_core_client_connect_list_and_call(tmp_config_dir) -> None:
+    async with _running_core(tmp_config_dir) as (ws_url, token):
+        async with CoreClient(ws_url, token) as client:
+            assert client.session is not None
+            actions = await client.list_actions()
+            assert len(actions) == 27
+            names = {a["name"] for a in actions}
+            assert "volume.set" in names
+
+            res = await client.call("volume.set", {"level": 40})
+            assert res["ok"] is True
+            assert res["data"]["level"] == 40
+
+
+async def test_core_client_rejects_bad_token(tmp_config_dir) -> None:
+    async with _running_core(tmp_config_dir) as (ws_url, _token):
+        client = CoreClient(ws_url, "wrong-token")
+        with pytest.raises(CoreAuthError):
+            await client.connect()
+        await client.close()

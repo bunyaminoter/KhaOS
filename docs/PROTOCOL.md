@@ -21,7 +21,7 @@ Tüm mesajlar UTF-8 JSON nesneleridir ve `type` alanı içerir.
   "version": "0.1.0"
 }
 ```
-- `client` örn.: `"cli"`, `"pulse-android"`, `"brain"`.
+- `client` örn.: `"cli"`, `"pulse-android"`, `"brain"`. (Faz 2 **KhaOS Brain** istemcisi `client: "brain"` ile bağlanıp `list_actions` ve `action`/`result` akışını doğrudan kullanır.)
 
 **Başarılı Yanıt (`server → client`):**
 ```json
