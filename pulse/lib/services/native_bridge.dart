@@ -74,4 +74,14 @@ class NativeBridge {
       return null;
     }
   }
+
+  static Future<Map<String, String>> readPhoneContacts() async {
+    try {
+      final raw = await _channel.invokeMapMethod<dynamic, dynamic>('readPhoneContacts');
+      if (raw == null) return {};
+      return raw.map((k, v) => MapEntry(k.toString(), v.toString()));
+    } on MissingPluginException {
+      return {};
+    }
+  }
 }

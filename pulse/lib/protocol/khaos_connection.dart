@@ -212,6 +212,7 @@ class KhaosConnection extends ChangeNotifier {
   Future<Map<String, dynamic>> callAction(
     String name, [
     Map<String, dynamic> params = const {},
+    Duration timeout = const Duration(seconds: 8),
   ]) async {
     final ws = _ws;
     if (ws == null || !isConnected) {
@@ -230,11 +231,22 @@ class KhaosConnection extends ChangeNotifier {
     }));
 
     return completer.future.timeout(
-      const Duration(seconds: 8),
+      timeout,
       onTimeout: () {
         _pending.remove(id);
         throw TimeoutException('Aksiyon zaman aşımına uğradı: $name');
       },
+    );
+  }
+
+  Future<Map<String, dynamic>> syncContacts(
+    Map<String, String> contacts, {
+    bool replace = false,
+  }) {
+    return callAction(
+      'whatsapp.contacts_sync',
+      {'contacts': contacts, 'replace': replace},
+      const Duration(seconds: 15),
     );
   }
 

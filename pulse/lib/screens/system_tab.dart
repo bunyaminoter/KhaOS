@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/connection_config.dart';
 import '../protocol/khaos_connection.dart';
+import '../services/native_bridge.dart';
 
 class SystemTab extends StatefulWidget {
   const SystemTab({
@@ -26,6 +28,8 @@ class _SystemTabState extends State<SystemTab> {
   double _airSens = 18.0;
   bool _obscureToken = true;
   bool _syncedFromStore = false;
+  bool _syncingContacts = false;
+  String? _contactsSyncInfo;
 
   @override
   void initState() {
@@ -82,6 +86,53 @@ class _SystemTabState extends State<SystemTab> {
     );
     _syncedFromStore = true;
     await widget.onSaveAndConnect(cfg);
+  }
+
+  Future<void> _syncPhoneContacts() async {
+    if (!widget.connection.isConnected || _syncingContacts) return;
+    setState(() => _syncingContacts = true);
+    try {
+      final contacts = await NativeBridge.readPhoneContacts();
+      if (!mounted) return;
+      if (contacts.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Telefonda aktarılacak telefon numaralı kişi bulunamadı.')),
+        );
+        return;
+      }
+
+      final res = await widget.connection.syncContacts(contacts);
+      if (!mounted) return;
+      if (res['ok'] == true) {
+        final data = res['data'] as Map<String, dynamic>? ?? {};
+        final imported = data['imported'] ?? contacts.length;
+        final total = data['total'] ?? imported;
+        setState(() {
+          _contactsSyncInfo = '$imported kişi aktarıldı (toplam $total)';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Rehber aktarıldı: $_contactsSyncInfo')),
+        );
+      } else {
+        final err = res['error'] as Map<String, dynamic>?;
+        final msg = err?['message']?.toString() ?? 'Rehber aktarılamadı.';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      }
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? 'Rehber okuma hatası.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Rehber aktarım hatası: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _syncingContacts = false);
+      }
+    }
   }
 
   @override
@@ -205,6 +256,45 @@ class _SystemTabState extends State<SystemTab> {
                       child: const Text('Kapatmayı İptal Et'),
                     ),
                   ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('WhatsApp Rehberi', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Text(
+                  'Telefondaki kişileri PC\'ye aktararak sesli WhatsApp mesajlarını doğrudan numara üzerinden gönderebilirsiniz.',
+                  style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.7)),
+                ),
+                if (_contactsSyncInfo != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Son aktarım: $_contactsSyncInfo',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF86EFAC)),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: connected && !_syncingContacts ? _syncPhoneContacts : null,
+                    icon: _syncingContacts
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.contacts),
+                    label: Text(_syncingContacts ? 'Aktarılıyor...' : 'Rehberi PC\'ye Aktar'),
+                  ),
                 ),
               ],
             ),

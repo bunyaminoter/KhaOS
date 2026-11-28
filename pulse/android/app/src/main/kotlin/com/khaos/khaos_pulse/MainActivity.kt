@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.ContactsContract
 import android.speech.RecognizerIntent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -16,10 +17,12 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL_NAME = "com.khaos.pulse/bridge"
         private const val REQ_SPEECH = 2001
         private const val REQ_NOTIF = 2002
+        private const val REQ_CONTACTS = 2003
     }
 
     private var bridgeChannel: MethodChannel? = null
     private var pendingSpeechResult: MethodChannel.Result? = null
+    private var pendingContactsResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -97,6 +100,21 @@ class MainActivity : FlutterActivity() {
                     startActivityForResult(speechIntent, REQ_SPEECH)
                 }
 
+                "readPhoneContacts" -> {
+                    if (pendingContactsResult != null) {
+                        result.error("BUSY", "Rehber okuma işlemi zaten sürüyor.", null)
+                        return@setMethodCallHandler
+                    }
+                    if (checkSelfPermission(Manifest.permission.READ_CONTACTS) ==
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        loadAndReturnContacts(result)
+                    } else {
+                        pendingContactsResult = result
+                        requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQ_CONTACTS)
+                    }
+                }
+
                 else -> result.notImplemented()
             }
         }
@@ -108,6 +126,63 @@ class MainActivity : FlutterActivity() {
                 PackageManager.PERMISSION_GRANTED
             ) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
+            }
+        }
+    }
+
+    private fun loadAndReturnContacts(res: MethodChannel.Result) {
+        Thread {
+            try {
+                val contacts = LinkedHashMap<String, String>()
+                val projection = arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                )
+                contentResolver.query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    projection,
+                    null,
+                    null,
+                    "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+                )?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndexOrThrow(
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+                    )
+                    val numIdx = cursor.getColumnIndexOrThrow(
+                        ContactsContract.CommonDataKinds.Phone.NUMBER
+                    )
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(nameIdx)?.trim() ?: continue
+                        val phone = cursor.getString(numIdx)?.trim() ?: continue
+                        val digitCount = phone.count { it.isDigit() }
+                        if (name.isNotEmpty() && digitCount >= 7 && !contacts.containsKey(name)) {
+                            contacts[name] = phone
+                        }
+                    }
+                }
+                runOnUiThread { res.success(contacts) }
+            } catch (e: Exception) {
+                runOnUiThread { res.error("CONTACTS_ERROR", e.message, null) }
+            }
+        }.start()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_CONTACTS) {
+            val res = pendingContactsResult
+            pendingContactsResult = null
+            if (res == null) return
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                loadAndReturnContacts(res)
+            } else {
+                res.error("PERMISSION_DENIED", "Telefon rehberi izni verilmedi.", null)
             }
         }
     }
