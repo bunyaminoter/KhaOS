@@ -1,0 +1,48 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Flutter / Mobile (pulse/)
+pulse/build/
+pulse/.dart_tool/
+pulse/.flutter-plugins
+pulse/.flutter-plugins-dependencies
+pulse/.packages
+pulse/**/Generated.xcconfig
+pulse/**/flutter_export_environment.sh
+*.apk
+*.aab
+
+# IDE & OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# Logs & Runtime Secrets
+*.log
+logs/
+*.secret
+config.json
+
+# Large ML Models / Caches (Faz 2+)
+models/
+*.onnx
+*.pt
+*.pth
+*.bin
+*.gguf
+cache/

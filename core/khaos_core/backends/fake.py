@@ -1,0 +1,156 @@
+"""In-memory fake backends for deterministic, side-effect-free unit tests."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from khaos_core.backends.base import normalize_key_name
+
+
+class FakeInputBackend:
+    """Fake mouse and keyboard backend recording all calls."""
+
+    def __init__(self) -> None:
+        self.x: int = 100
+        self.y: int = 100
+        self.calls: list[tuple[str, tuple[Any, ...]]] = []
+
+    def move(self, dx: int, dy: int) -> tuple[int | None, int | None]:
+        self.x += dx
+        self.y += dy
+        self.calls.append(("move", (dx, dy)))
+        return self.x, self.y
+
+    def move_to(self, x: int, y: int) -> tuple[int | None, int | None]:
+        self.x = x
+        self.y = y
+        self.calls.append(("move_to", (x, y)))
+        return self.x, self.y
+
+    def click(self, button: str = "left", double: bool = False) -> None:
+        if button not in {"left", "right", "middle"}:
+            raise ValueError(f"Unknown button: {button}")
+        self.calls.append(("click", (button, double)))
+
+    def mouse_button(self, button: str, state: str) -> None:
+        self.calls.append(("mouse_button", (button, state)))
+
+    def scroll(self, dx: int, dy: int) -> None:
+        self.calls.append(("scroll", (dx, dy)))
+
+    def type_text(self, text: str) -> None:
+        self.calls.append(("type_text", (text,)))
+
+    def press(self, key: str) -> None:
+        normalize_key_name(key)
+        self.calls.append(("press", (key,)))
+
+    def hotkey(self, keys: list[str]) -> None:
+        for k in keys:
+            normalize_key_name(k)
+        self.calls.append(("hotkey", (list(keys),)))
+
+
+class FakeAudioBackend:
+    """Fake audio backend keeping volume and mute state in memory."""
+
+    def __init__(self, level: int = 50, muted: bool = False) -> None:
+        self.level = level
+        self.muted = muted
+        self.calls: list[tuple[str, tuple[Any, ...]]] = []
+
+    def get_volume(self) -> dict[str, Any]:
+        self.calls.append(("get_volume", ()))
+        return {"level": self.level, "muted": self.muted}
+
+    def set_volume(self, level: int) -> dict[str, Any]:
+        self.level = max(0, min(100, int(level)))
+        self.calls.append(("set_volume", (level,)))
+        return {"level": self.level, "muted": self.muted}
+
+    def set_mute(self, state: bool | None) -> dict[str, Any]:
+        self.muted = (not self.muted) if state is None else bool(state)
+        self.calls.append(("set_mute", (state,)))
+        return {"level": self.level, "muted": self.muted}
+
+    def close(self) -> None:
+        self.calls.append(("close", ()))
+
+
+class FakeMediaBackend:
+    """Fake media backend recording transport commands."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.track: dict[str, Any] = {
+            "available": True,
+            "active": True,
+            "title": "Test Track",
+            "artist": "Test Artist",
+            "album": "Test Album",
+            "app": "Spotify.exe",
+            "status": "playing",
+        }
+
+    def play_pause(self) -> None:
+        self.calls.append("play_pause")
+
+    def next_track(self) -> None:
+        self.calls.append("next_track")
+
+    def previous_track(self) -> None:
+        self.calls.append("previous_track")
+
+    def stop(self) -> None:
+        self.calls.append("stop")
+
+    def now_playing(self) -> dict[str, Any]:
+        self.calls.append("now_playing")
+        return dict(self.track)
+
+
+class FakeSystemBackend:
+    """Fake system backend for telemetry, power, brightness, and apps."""
+
+    def __init__(self) -> None:
+        self.brightness: int = 70
+        self.calls: list[tuple[str, tuple[Any, ...]]] = []
+
+    def get_stats(self) -> dict[str, Any]:
+        self.calls.append(("get_stats", ()))
+        return {
+            "cpu_percent": 12.5,
+            "ram_percent": 45.0,
+            "ram_used_gb": 7.2,
+            "ram_total_gb": 16.0,
+            "battery": {"percent": 88.0, "plugged_in": True, "secs_left": None},
+        }
+
+    def lock(self) -> None:
+        self.calls.append(("lock", ()))
+
+    def sleep(self) -> None:
+        self.calls.append(("sleep", ()))
+
+    def shutdown(self, delay_s: int = 60) -> None:
+        self.calls.append(("shutdown", (delay_s,)))
+
+    def cancel_shutdown(self) -> None:
+        self.calls.append(("cancel_shutdown", ()))
+
+    def get_brightness(self) -> dict[str, Any]:
+        self.calls.append(("get_brightness", ()))
+        return {"level": self.brightness, "displays": [self.brightness]}
+
+    def set_brightness(self, level: int) -> dict[str, Any]:
+        self.brightness = max(0, min(100, int(level)))
+        self.calls.append(("set_brightness", (level,)))
+        return {"level": self.brightness, "displays": [self.brightness]}
+
+    def open_app(self, launch: str) -> dict[str, Any]:
+        self.calls.append(("open_app", (launch,)))
+        return {"launched": launch, "method": "fake"}
+
+    def close_app(self, process_name: str) -> dict[str, Any]:
+        self.calls.append(("close_app", (process_name,)))
+        return {"process": process_name, "closed_count": 1}
