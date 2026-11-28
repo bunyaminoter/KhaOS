@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
-from khaos_core.actions import apps, keyboard, media, mouse, system, volume
+from khaos_core.actions import (
+    apps,
+    clipboard,
+    keyboard,
+    media,
+    mouse,
+    system,
+    volume,
+    web,
+    window,
+)
 from khaos_core.actions.registry import ActionRegistry
 
 
 def build_registry() -> ActionRegistry:
     """Create and populate the default KhaOS ActionRegistry."""
     registry = ActionRegistry()
-    for module in (media, volume, mouse, keyboard, apps, system):
+    for module in (media, volume, mouse, keyboard, apps, system, web, window, clipboard):
         registry.register_module(module)
     return registry
 

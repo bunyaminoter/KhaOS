@@ -26,6 +26,18 @@ def default_app_aliases() -> dict[str, AppAlias]:
         "vscode": AppAlias(launch="code", process="Code.exe"),
         "chrome": AppAlias(launch="chrome", process="chrome.exe"),
         "spotify": AppAlias(launch="spotify:", process="Spotify.exe"),
+        "youtube": AppAlias(launch="https://www.youtube.com", process="chrome.exe"),
+        "discord": AppAlias(launch="discord:", process="Discord.exe"),
+        "whatsapp": AppAlias(launch="whatsapp:", process="WhatsApp.exe"),
+        "steam": AppAlias(launch="steam:", process="steam.exe"),
+        "epic": AppAlias(launch="com.epicgames.launcher:", process="EpicGamesLauncher.exe"),
+        "edge": AppAlias(launch="msedge", process="msedge.exe"),
+        "opera": AppAlias(launch="opera", process="opera.exe"),
+        "vlc": AppAlias(launch="vlc", process="vlc.exe"),
+        "terminal": AppAlias(launch="wt.exe", process="WindowsTerminal.exe"),
+        "paint": AppAlias(launch="mspaint.exe", process="mspaint.exe"),
+        "word": AppAlias(launch="winword", process="WINWORD.EXE"),
+        "excel": AppAlias(launch="excel", process="EXCEL.EXE"),
     }
 
 

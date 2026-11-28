@@ -17,7 +17,9 @@ SYSTEM_PROMPT = (
     "Sen KhaOS'sun, kullanıcının Windows bilgisayarını kontrol eden sesli asistansın. "
     "Yanıtların sesli okunacak: kısa (1-2 cümle), Türkçe, markdown veya emoji kullanma. "
     "Bilgisayarda işlem gerektiren her istekte araçları kullan, sonuç uydurma. "
-    "Uygulama adları için önce apps.list kullanılabilir. "
+    "Uygulama açmak için apps__open (listeyi görmek için apps__list), web siteleri için web__open_url, "
+    "YouTube/Google/Spotify/Wikipedia araması için web__search, pencere değiştirmek için window__focus, "
+    "ekran görüntüsü almak için system__screenshot ve pano için clipboard__get/clipboard__set kullan. "
     "Tehlikeli işlemlerde onay isteme işini sistem yapar, sen doğrudan aracı çağır."
 )
 
@@ -27,6 +29,7 @@ _REJECTION_WORDS = frozenset({"hayır", "iptal", "vazgeç", "dur"})
 _DANGEROUS_LABELS = {
     "system.shutdown": "Bilgisayarı kapatma",
     "system.sleep": "Uyku moduna alma",
+    "window.close_active": "Aktif pencereyi kapatma",
 }
 
 

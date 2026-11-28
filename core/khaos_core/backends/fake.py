@@ -114,6 +114,11 @@ class FakeSystemBackend:
 
     def __init__(self) -> None:
         self.brightness: int = 70
+        self.clipboard_text: str = "fake clipboard"
+        self.windows: list[dict[str, Any]] = [
+            {"title": "Visual Studio Code", "process": "Code.exe", "pid": 4242},
+            {"title": "Google Chrome", "process": "chrome.exe", "pid": 5151},
+        ]
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
 
     def get_stats(self) -> dict[str, Any]:
@@ -154,3 +159,38 @@ class FakeSystemBackend:
     def close_app(self, process_name: str) -> dict[str, Any]:
         self.calls.append(("close_app", (process_name,)))
         return {"process": process_name, "closed_count": 1}
+
+    def open_url(self, url: str) -> dict[str, Any]:
+        from urllib.parse import urlparse
+
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError(f"Only http/https URLs are allowed: {url!r}")
+        self.calls.append(("open_url", (url,)))
+        return {"opened": url, "method": "fake"}
+
+    def get_active_window(self) -> dict[str, Any]:
+        self.calls.append(("get_active_window", ()))
+        return dict(self.windows[0])
+
+    def list_windows(self) -> list[dict[str, Any]]:
+        self.calls.append(("list_windows", ()))
+        return [dict(w) for w in self.windows]
+
+    def focus_window(self, query: str) -> dict[str, Any]:
+        needle = query.strip().lower()
+        if not needle:
+            raise ValueError("Window query cannot be empty")
+        for win in self.windows:
+            if needle in win["title"].lower() or needle in win["process"].lower():
+                self.calls.append(("focus_window", (query,)))
+                return {"focused": True, **win}
+        raise ValueError(f"No matching window for {query!r}")
+
+    def get_clipboard(self) -> str:
+        self.calls.append(("get_clipboard", ()))
+        return self.clipboard_text
+
+    def set_clipboard(self, text: str) -> None:
+        self.clipboard_text = text
+        self.calls.append(("set_clipboard", (text,)))

@@ -75,3 +75,9 @@ def system_brightness_get(ctx: ActionContext, params: EmptyParams) -> dict[str, 
 @action("system.brightness_set", "Set display brightness level (0-100).", BrightnessSetParams)
 def system_brightness_set(ctx: ActionContext, params: BrightnessSetParams) -> dict[str, Any]:
     return ctx.system.set_brightness(params.level)
+
+
+@action("system.screenshot", "Capture a Windows screenshot (Win+PrintScreen).", EmptyParams)
+def system_screenshot(ctx: ActionContext, params: EmptyParams) -> dict[str, Any]:
+    ctx.input.hotkey(["win", "print_screen"])
+    return {"captured": True, "hint": "Saved to Pictures/Screenshots"}

@@ -10,10 +10,10 @@
 - [x] `pyproject.toml` ve `khaos-core` paket iskeleti (`winrt-*` `[media]` extra dahil kuruldu)
 - [x] `config.py` (`%APPDATA%\KhaOS\config.json`, `KHAOS_CONFIG_DIR`, otomatik güvenli token)
 - [x] `backends/` soyutlama katmanı (`input_pynput` Win32 `SendInput` relative move, `audio_pycaw` tek COM thread, `media_winrt`, `system_win`, `fake`)
-- [x] `actions/` kayıt defteri ve 6 modül (`media`, `volume`, `mouse`, `keyboard`, `apps`, `system` — toplam 27 aksiyon)
+- [x] `actions/` kayıt defteri ve 9 modül (`media`, `volume`, `mouse`, `keyboard`, `apps`, `system`, `web`, `window`, `clipboard` — toplam 37 aksiyon, 18 varsayılan uygulama alias'ı)
 - [x] `server/` (`protocol.py`, `sessions.py`, `ws.py`, `udp.py`, `app.py`)
 - [x] `scripts/cli_client.py`
-- [x] Unit testler (`pytest`: 23/23 geçti) ve canlı duman testi (`/health`, `--list`, `volume.get`, `system.stats`, `media.now_playing` Spotify verisiyle doğrulandı)
+- [x] Unit testler (`pytest`: 27/27 geçti) ve canlı duman testi (`/health`, `--list`, `volume.get`, `system.stats`, `media.now_playing` Spotify verisiyle doğrulandı)
 
 ## Bilinen Durumlar ve Sınırlar (Faz 1)
 - **Mouse/Klavye Enjeksiyonu Doğrulaması:** Ajanın izole/sandboxed kabuk oturumunda Windows UIPI/WindowStation kısıtı nedeniyle `GetCursorPos` ve `SendInput` Win32 Error 5 (`ERROR_ACCESS_DENIED`) döner; bu nedenle canlı fare hareketi ajan ortamında doğrulanamadı (anlamlı hata mesajı eklendi). Kullanıcının kendi etkileşimli PowerShell oturumunda `python -m khaos_core` + `scripts\cli_client.py mouse.move dx=50 dy=0` ile doğrulaması gerekir.

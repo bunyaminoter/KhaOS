@@ -44,9 +44,12 @@ async def test_core_client_connect_list_and_call(tmp_config_dir) -> None:
         async with CoreClient(ws_url, token) as client:
             assert client.session is not None
             actions = await client.list_actions()
-            assert len(actions) == 27
+            assert len(actions) == 37
             names = {a["name"] for a in actions}
             assert "volume.set" in names
+            assert "web.search" in names
+            assert "window.focus" in names
+            assert "clipboard.get" in names
 
             res = await client.call("volume.set", {"level": 40})
             assert res["ok"] is True
