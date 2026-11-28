@@ -1,4 +1,4 @@
-"""STT smoke test: synthesize Turkish speech with Edge-TTS and transcribe with WhisperSTT."""
+"""STT smoke test: synthesize 'Hey KhaOS' command with Edge-TTS and verify WhisperSTT + wake phrase."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import numpy as np
 
 from khaos_brain.audio.stt import WhisperSTT
 from khaos_brain.audio.tts import EdgeTTS
+from khaos_brain.audio.wakeword import match_wake_phrase
 from khaos_brain.config import BrainSettings
 
 
@@ -18,7 +19,7 @@ async def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
-    phrase = "ses seviyesini yüzde otuz yap"
+    phrase = "Hey KhaOS, ses seviyesini yüzde otuz yap"
     settings = BrainSettings()
     tts = EdgeTTS(voice=settings.tts_voice)
 
@@ -34,10 +35,13 @@ async def main() -> None:
 
     stt = WhisperSTT(settings)
     t0 = time.perf_counter()
-    transcript = await stt.transcribe(pcm)
+    transcript = await stt.transcribe(pcm, initial_prompt="Hey KhaOS.")
     elapsed = time.perf_counter() - t0
+    matched, remainder = match_wake_phrase(transcript, settings.wake_phrases)
     print(f"Device: {stt.active_device} | Elapsed: {elapsed:.2f}s")
     print(f"Transcript: {transcript!r}")
+    print(f"Wake matched: {matched} | Remainder: {remainder!r}")
+    assert matched, f"Wake phrase did not match transcript: {transcript!r}"
 
 
 if __name__ == "__main__":

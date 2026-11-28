@@ -25,16 +25,16 @@
 - [x] `CoreClient` (WebSocket `client="brain"`, `list_actions` + `action`/`result` akışı)
 - [x] `tools.py` (noktalı isimlerin `__` ile kodlanması, `confirm` alanının gizlenmesi, Gemini `sanitize_schema`)
 - [x] LLM sağlayıcı soyutlaması (`OllamaProvider` varsayılan `qwen2.5:7b`, `GeminiProvider` `gemini-2.5-flash`, `FakeLLMProvider`) ve `Agent` Türkçe onay akışı
-- [x] Wake-word (`openWakeWord` — varsayılan `hey_jarvis`, özel `.onnx` yolu destekli; push-to-talk `<ctrl>+<alt>+k`)
+- [x] Wake-word (`"Hey KhaOS"` varsayılan `wake_mode="whisper"` enerji-tetikli sürekli dinleme + tek nefeste komut desteği; ayrıca `openWakeWord` `.onnx` modu ve push-to-talk `<ctrl>+<alt>+k`)
 - [x] Yerel Türkçe STT (`faster-whisper` `large-v3-turbo`, RTX 5050 CUDA `float16` doğrulandı — `ctranslate2` CUDA device count: 1; CPU `small` `int8` fallback hazır)
 - [x] Doğal Türkçe TTS (`edge-tts` `tr-TR-EmelNeural` + `miniaudio` / `sounddevice`, `NullTTS` fallback)
-- [x] Unit ve WebSocket entegrasyon testleri (`pytest`: 23/23 geçti) ve `scripts/stt_smoke.py` (`Edge-TTS` → `WhisperSTT` CUDA üzerinde `'Ses seviyesini %30 yap.'` olarak doğrulandı)
+- [x] Unit ve WebSocket entegrasyon testleri (`brain` `pytest`: 25/25 geçti; `core`: 23/23 geçti) ve `scripts/stt_smoke.py` (`Edge-TTS` `'Hey KhaOS, ses seviyesini yüzde otuz yap'` → `WhisperSTT` CUDA üzerinde `Wake matched: True | Remainder: 'ses seviyesini %30 yap.'`)
 - [x] Canlı Ollama (`0.40.19`, `qwen2.5:7b`) + `khaos_core` + `khaos_brain` uçtan uca duman testi (`--once "ses seviyesi kaç?"` → `volume.get` çağrısıyla `'Ses seviyesi 100%! Mute durumunu değiştirmek istiyor musun?'`; `--once "bilgisayarı kapat"` → kapatma çalıştırılmadan `'Bilgisayarı kapatma işlemi yapılacak. Onaylıyor musun?'`)
+- [x] `launcher/` Windows System Tray başlatıcısı (`khaos-launcher` + PyInstaller `KhaOS.exe`, Masaüstü kopyası, `HKCU\...\Run\KhaOS` otomatik başlangıç ve Ollama `keep_alive: 0` + Brain sonlandırma ile Oyun Modu GPU boşaltma — `pytest`: 4/4 geçti)
 
 ## Bilinen Durumlar ve Sınırlar (Faz 2)
-- **Ollama Soğuk Başlangıç Süresi:** `qwen2.5:7b` ilk kez belleğe yüklenirken varsayılan `llm_timeout_s=60.0` sınırını aşabilir; model sıcakken yanıt süresi ~0.4–1.6 sn aralığındadır (gerektiğinde `brain.json` içinden `llm_timeout_s` artırılabilir).
-- **Canlı Mikrofon / Hoparlör / Global Hotkey:** Fiziksel mikrofon ve hoparlör akışı ile `<ctrl>+<alt>+k` global kısayolu etkileşimli masaüstü oturumunda kullanıcı tarafından doğrulanmalıdır (`sounddevice` sistemde 16 ses cihazı algılamıştır).
-- **Özel "Hey KhaOS" Wake-Word:** `openWakeWord` hazır paketinde bulunmadığı için varsayılan `hey_jarvis` kullanılmaktadır; özel `.onnx` yolu `brain.json` içindeki `wake_word_model` ile verilebilir.
+- **Ollama Soğuk Başlangıç Süresi:** `qwen2.5:7b` ilk kez belleğe yüklenirken `llm_timeout_s` varsayılanı `120.0` saniyeye çıkarıldı; model sıcakken yanıt süresi ~0.4–1.6 sn aralığındadır.
+- **Canlı Mikrofon / Hoparlör / Tepsi Menüsü:** Fiziksel mikrofon ve hoparlör akışı, sürekli `"Hey KhaOS"` dinlemesi ve Masaüstündeki `KhaOS.exe` tepsi menüsü etkileşimli masaüstü oturumunda kullanıcı tarafından doğrulanmalıdır (`sounddevice` sistemde 16 ses cihazı algılamıştır).
 
 ## Faz 3 — KhaOS Pulse (Flutter Mobil & Watch Fit 2 Köprüsü — Planlandı)
 - [ ] `pulse/` altında `flutter create`
@@ -45,4 +45,4 @@
 ## Faz 4 — KhaOS Link (Güvenlik & Ürünleştirme — Planlandı)
 - [ ] QR kod ile kolay mobil eşleştirme ve `0.0.0.0` LAN yapılandırması
 - [ ] Şifreli yerel ağ iletimi
-- [ ] Windows System Tray (sistem tepsisi) uygulaması ve başlangıç servisi
+- [x] Windows System Tray (sistem tepsisi) uygulaması ve başlangıç servisi (`launcher/` — `KhaOS.exe`)

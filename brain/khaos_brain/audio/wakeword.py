@@ -1,14 +1,57 @@
-"""Wake-word detection using openWakeWord ONNX inference."""
+"""Wake-word detection (openWakeWord ONNX + Whisper phrase matching)."""
 
 from __future__ import annotations
 
 import logging
+import re
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 
+from khaos_brain.agent import turkish_lower
+
 logger = logging.getLogger(__name__)
+
+_WORD_RE = re.compile(r"[^\W_]+")
+
+
+def match_wake_phrase(text: str, phrases: Sequence[str]) -> tuple[bool, str]:
+    """Match a wake phrase at word offset 0 or 1 and return (matched, remaining_command)."""
+    if not text.strip() or not phrases:
+        return False, ""
+
+    spans = [
+        (turkish_lower(match.group()), match.start(), match.end())
+        for match in _WORD_RE.finditer(text)
+    ]
+    if not spans:
+        return False, ""
+
+    tokens = [tok for tok, _, _ in spans]
+    normalized_phrases = sorted(
+        (
+            [turkish_lower(m.group()) for m in _WORD_RE.finditer(phrase)]
+            for phrase in phrases
+        ),
+        key=len,
+        reverse=True,
+    )
+
+    for offset in (0, 1):
+        if offset >= len(tokens):
+            continue
+        for p_tokens in normalized_phrases:
+            if not p_tokens:
+                continue
+            end_tok = offset + len(p_tokens)
+            if end_tok <= len(tokens) and tokens[offset:end_tok] == p_tokens:
+                cut_pos = spans[end_tok - 1][2]
+                remainder = text[cut_pos:].lstrip(" ,.!?:;-")
+                return True, remainder
+
+    return False, ""
 
 
 class WakeWordDetector:

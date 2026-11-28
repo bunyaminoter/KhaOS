@@ -38,6 +38,8 @@ logs/
 *.secret
 config.json
 brain.json
+launcher.json
+*.spec
 
 # Large ML Models / Caches (Faz 2+)
 models/

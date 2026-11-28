@@ -25,6 +25,11 @@ cd C:\Projelerim\KhaOS\core
 cd C:\Projelerim\KhaOS\brain
 .\.venv\Scripts\python -m pytest -q
 .\.venv\Scripts\python -m khaos_brain --text
+
+# KhaOS Launcher (System Tray & Build)
+cd C:\Projelerim\KhaOS\launcher
+.\.venv\Scripts\python -m pytest -q
+.\.venv\Scripts\python scripts\build_exe.py
 ```
 
 ## 4. Dikkat Edilecek Kritik Kurallar
@@ -36,5 +41,5 @@ cd C:\Projelerim\KhaOS\brain
 
 ## 5. Sıradaki İş
 1. Kullanıcının kendi etkileşimli masaüstü PowerShell'inde `mouse.move dx=50 dy=0` duman testini doğrulaması (ajan sandbox'ında Win32 Error 5 nedeniyle bloklanıyor).
-2. Kullanıcının etkileşimli masaüstü oturumunda `khaos_core` + `khaos_brain` ile canlı mikrofon / hoparlör / `<ctrl>+<alt>+k` push-to-talk sesli modunu doğrulaması (Ollama `0.40.19` + `qwen2.5:7b` ve CUDA `faster-whisper` kurulu ve canlı metin/tool testleri doğrulanmış durumda).
+2. Kullanıcının masaüstündeki `KhaOS.exe` sistem tepsisi uygulamasını açıp sürekli `"Hey KhaOS"` dinlemesini ve Oyun Modu (GPU boşaltma) akışını doğrulaması.
 3. **Faz 3 — KhaOS Pulse:** `pulse/` altında Flutter Android istemcisi (düşük gecikmeli UDP Touchpad + Air-Mouse, Android `MediaSession` ile Huawei Watch Fit 2 medya kontrol köprüsü).

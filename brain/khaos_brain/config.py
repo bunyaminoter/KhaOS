@@ -7,7 +7,24 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+def default_wake_phrases() -> list[str]:
+    """Return default wake-word phrases recognized for 'Hey KhaOS'."""
+    return [
+        "hey khaos",
+        "hey kaos",
+        "ey khaos",
+        "ey kaos",
+        "hey chaos",
+        "hey kahos",
+        "hey kaus",
+        "heykhaos",
+        "heykaos",
+        "hey k.o.s",
+        "hey kos",
+    ]
 
 
 def get_config_dir() -> Path:
@@ -38,11 +55,14 @@ class BrainSettings(BaseModel):
     gemini_api_key: str | None = None
     max_tool_rounds: int = 5
     history_turns: int = 8
-    llm_timeout_s: float = 60.0
+    llm_timeout_s: float = 120.0
     stt_model: str = "large-v3-turbo"
     stt_device: str = "cuda"
     stt_compute_type: str = "float16"
     language: str = "tr"
+    wake_mode: Literal["whisper", "openwakeword"] = "whisper"
+    wake_phrases: list[str] = Field(default_factory=default_wake_phrases)
+    wake_silence_ms: int = 500
     wake_word_model: str = "hey_jarvis"
     wake_threshold: float = 0.5
     ptt_hotkey: str = "<ctrl>+<alt>+k"

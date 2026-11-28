@@ -1,0 +1,131 @@
+"""Tests for KhaOS Launcher paths, icons, startup registry, and ServiceManager."""
+
+from __future__ import annotations
+
+import sys
+import winreg
+from pathlib import Path
+
+from khaos_launcher.icon import create_status_image
+from khaos_launcher.manager import ServiceManager
+from khaos_launcher.paths import resolve_repo_root, save_launcher_repo_root
+from khaos_launcher.startup import disable_startup, enable_startup, is_startup_enabled
+
+
+class _FakeProc:
+    def __init__(self, pid: int = 1234) -> None:
+        self.pid = pid
+        self.terminated = False
+        self.killed = False
+        self._code: int | None = None
+
+    def poll(self) -> int | None:
+        return self._code
+
+    def terminate(self) -> None:
+        self.terminated = True
+        self._code = 0
+
+    def wait(self, timeout: float | None = None) -> int:
+        self._code = 0
+        return 0
+
+    def kill(self) -> None:
+        self.killed = True
+        self._code = -9
+
+
+def _make_fake_repo(root: Path) -> Path:
+    for comp in ("core", "brain"):
+        scripts = root / comp / ".venv" / "Scripts"
+        scripts.mkdir(parents=True, exist_ok=True)
+        (scripts / "pythonw.exe").write_text("", encoding="utf-8")
+    return root
+
+
+def test_resolve_repo_root_from_env_and_launcher_json(tmp_path: Path, monkeypatch) -> None:
+    repo = _make_fake_repo(tmp_path / "repo")
+    cfg_dir = tmp_path / "cfg"
+    monkeypatch.setenv("KHAOS_CONFIG_DIR", str(cfg_dir))
+    monkeypatch.setenv("KHAOS_ROOT", str(repo))
+    assert resolve_repo_root() == repo.resolve()
+
+    monkeypatch.delenv("KHAOS_ROOT")
+    save_launcher_repo_root(repo)
+    assert resolve_repo_root() == repo.resolve()
+
+
+def test_create_status_image_colors() -> None:
+    for state in ("running", "starting", "stopped"):
+        img = create_status_image(state, size=64)
+        assert img.size == (64, 64)
+        assert img.mode == "RGBA"
+
+
+def test_service_manager_start_and_stop_unloads_ollama(tmp_path: Path, monkeypatch) -> None:
+    repo = _make_fake_repo(tmp_path / "repo")
+    cfg_dir = tmp_path / "cfg"
+    monkeypatch.setenv("KHAOS_CONFIG_DIR", str(cfg_dir))
+
+    spawned: list[list[str]] = []
+    procs: list[_FakeProc] = []
+    unloaded: list[tuple[str, str]] = []
+
+    def fake_popen(cmd, **kwargs):
+        spawned.append(list(cmd))
+        proc = _FakeProc(pid=100 + len(procs))
+        procs.append(proc)
+        return proc
+
+    # Pretend Ollama is already running; Core & Brain are started by manager
+    def fake_http_ok(url: str) -> bool:
+        if "11434" in url:
+            return True
+        if "/health" in url:
+            return any("khaos_core" in " ".join(c) for c in spawned)
+        return False
+
+    def fake_unload(url: str, model: str) -> bool:
+        unloaded.append((url, model))
+        return True
+
+    states: list[str] = []
+    mgr = ServiceManager(
+        repo,
+        on_state_change=states.append,
+        popen_fn=fake_popen,
+        http_ok_fn=fake_http_ok,
+        unload_fn=fake_unload,
+    )
+
+    assert mgr.start_all() is True
+    assert mgr.state == "running"
+    assert len(spawned) == 2
+    assert "khaos_core" in " ".join(spawned[0])
+    assert "khaos_brain" in " ".join(spawned[1])
+
+    mgr.stop_all()
+    assert mgr.state == "stopped"
+    assert all(p.terminated for p in procs)
+    assert unloaded == [("http://127.0.0.1:11434", "qwen2.5:7b")]
+    assert states == ["starting", "running", "stopped"]
+
+
+def test_startup_registry_isolated_subkey(tmp_path: Path) -> None:
+    if sys.platform != "win32":
+        return
+    test_subkey = r"Software\KhaOS_Test_Startup"
+    exe = tmp_path / "KhaOS.exe"
+    exe.write_text("", encoding="utf-8")
+
+    try:
+        assert is_startup_enabled(value_name="KhaOS_Test", subkey=test_subkey) is False
+        enable_startup(exe, value_name="KhaOS_Test", subkey=test_subkey)
+        assert is_startup_enabled(value_name="KhaOS_Test", subkey=test_subkey) is True
+        disable_startup(value_name="KhaOS_Test", subkey=test_subkey)
+        assert is_startup_enabled(value_name="KhaOS_Test", subkey=test_subkey) is False
+    finally:
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, test_subkey)
+        except OSError:
+            pass

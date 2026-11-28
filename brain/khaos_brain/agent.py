@@ -88,6 +88,11 @@ class Agent:
         """Return currently loaded ToolSpec objects."""
         return list(self._specs_by_encoded.values())
 
+    @property
+    def has_pending_confirmation(self) -> bool:
+        """Return True when a dangerous action is awaiting user confirmation."""
+        return self._pending is not None
+
     async def start(self) -> None:
         """Fetch Core action schemas and initialize the LLM conversation."""
         schemas = await self._core.list_actions()

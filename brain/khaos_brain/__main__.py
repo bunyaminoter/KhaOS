@@ -33,6 +33,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     parser.add_argument("--no-wake", action="store_true", help="Disable wake-word in voice mode")
+    parser.add_argument(
+        "--wake-mode",
+        choices=["whisper", "openwakeword"],
+        help="Override wake-word engine (default: whisper)",
+    )
     parser.add_argument("--no-ptt", action="store_true", help="Disable push-to-talk hotkey")
     parser.add_argument("--no-tts", action="store_true", help="Disable Edge-TTS audio playback")
     parser.add_argument("--tts", action="store_true", help="Enable Edge-TTS in --text/--once modes")
@@ -134,6 +139,8 @@ def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     settings = load_brain_settings()
 
+    if args.wake_mode:
+        settings.wake_mode = args.wake_mode
     if args.provider:
         settings.provider = args.provider
     if args.model:

@@ -53,20 +53,31 @@ class WhisperSTT:
             self._model = WhisperModel("small", device="cpu", compute_type="int8")
             self.active_device = "cpu"
 
-    def _transcribe_sync(self, audio_int16: np.ndarray) -> str:
+    def _transcribe_sync(
+        self,
+        audio_int16: np.ndarray,
+        initial_prompt: str | None = None,
+    ) -> str:
         self.warmup()
         assert self._model is not None
         if audio_int16.size == 0:
             return ""
         audio_f32 = audio_int16.astype(np.float32) / 32768.0
-        segments, _ = self._model.transcribe(
-            audio_f32,
-            language=self._settings.language,
-            beam_size=1,
-            vad_filter=True,
-        )
+        kwargs: dict[str, Any] = {
+            "language": self._settings.language,
+            "beam_size": 1,
+            "vad_filter": True,
+        }
+        if initial_prompt:
+            kwargs["initial_prompt"] = initial_prompt
+        segments, _ = self._model.transcribe(audio_f32, **kwargs)
         return " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
 
-    async def transcribe(self, audio_int16: np.ndarray) -> str:
+    async def transcribe(
+        self,
+        audio_int16: np.ndarray,
+        *,
+        initial_prompt: str | None = None,
+    ) -> str:
         """Transcribe int16 16 kHz audio to text on a worker thread."""
-        return await asyncio.to_thread(self._transcribe_sync, audio_int16)
+        return await asyncio.to_thread(self._transcribe_sync, audio_int16, initial_prompt)

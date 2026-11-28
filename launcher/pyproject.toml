@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "khaos-launcher"
+version = "0.1.0"
+description = "KhaOS Launcher - Windows system tray manager, Game Mode GPU unloader, and desktop executable."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "pystray>=0.19.5",
+  "Pillow>=10.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+  "pyinstaller>=6.0.0",
+]
+
+[project.scripts]
+khaos-launcher = "khaos_launcher.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["khaos_launcher*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

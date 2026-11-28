@@ -4,7 +4,7 @@
 
 ## Özellikler
 
-- **Wake-word:** `openWakeWord` (ONNX, varsayılan `hey_jarvis`; özel `.onnx` yolu desteklenir)
+- **Wake-word:** Varsayılan `"Hey KhaOS"` sürekli enerji-tetikli Whisper wake-word (`wake_mode: "whisper"` — sessizlikte GPU kullanmaz; tek nefeste *"Hey KhaOS, sesi yüzde otuz yap"* veya yalnızca *"Hey KhaOS"* → bip → komut; opsiyonel `--wake-mode openwakeword`)
 - **Push-to-Talk:** Global kısayol (`<ctrl>+<alt>+k`)
 - **Yerel Türkçe STT:** `faster-whisper` (`large-v3-turbo`, RTX GPU CUDA / otomatik CPU `small` `int8` fallback)
 - **LLM Tool-Calling:**
