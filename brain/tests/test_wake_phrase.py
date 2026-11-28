@@ -26,6 +26,8 @@ def test_match_wake_phrase_variants() -> None:
     phrases = default_wake_phrases()
 
     assert match_wake_phrase("Hey KhaOS", phrases) == (True, "")
+    assert match_wake_phrase("Hey keos", phrases) == (True, "")
+    assert match_wake_phrase("Hey keos, sesi aç", phrases) == (True, "sesi aç")
     assert match_wake_phrase("Hey kaos, ses seviyesi kaç?", phrases) == (
         True,
         "ses seviyesi kaç?",

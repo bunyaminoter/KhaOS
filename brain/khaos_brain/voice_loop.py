@@ -238,7 +238,7 @@ async def run_voice(
                 if not got_speech:
                     continue
 
-                text = await stt.transcribe(audio, initial_prompt="Hey KhaOS.")
+                text = await stt.transcribe(audio, initial_prompt="Hey KhaOS, Hey Kaos, Hey Keos.")
                 if not text:
                     continue
 
@@ -251,7 +251,7 @@ async def run_voice(
 
                 matched, remainder = match_wake_phrase(text, settings.wake_phrases)
                 if not matched:
-                    logger.debug("Ignored non-wake speech: %r", text)
+                    logger.info("Wake-word eşleşmedi, duyulan: %r", text)
                     continue
 
                 if remainder:

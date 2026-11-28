@@ -94,7 +94,7 @@ async def test_voice_loop_wait_for_command_plays_beep_and_runs_command() -> None
         )
 
     assert len(beeps) == 1
-    assert stt.prompts == ["Hey KhaOS.", None]
+    assert stt.prompts == ["Hey KhaOS, Hey Kaos, Hey Keos.", None]
     assert agent.calls == ["ses seviyesi kaç?"]
     assert tts.spoken == ["yanıt: ses seviyesi kaç?"]
 
