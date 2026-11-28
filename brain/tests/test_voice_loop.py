@@ -94,7 +94,7 @@ async def test_voice_loop_wait_for_command_plays_beep_and_runs_command() -> None
         )
 
     assert len(beeps) == 1
-    assert stt.prompts == ["Hey KhaOS, Hey Kaos, Hey Keos.", None]
+    assert stt.prompts == ["Hey KhaOS.", None]
     assert agent.calls == ["ses seviyesi kaç?"]
     assert tts.spoken == ["yanıt: ses seviyesi kaç?"]
 
@@ -147,3 +147,30 @@ async def test_voice_loop_ignores_non_wake_speech() -> None:
     assert len(beeps) == 0
     assert agent.calls == []
     assert tts.spoken == []
+
+
+async def test_voice_loop_uses_tts_ack_when_no_beep_fn() -> None:
+    frames = _silence(3) + _sine_frames(6) + _silence(8) + _sine_frames(6) + _silence(12)
+    stt = _FakeSTT(["Hey KhaOS.", "ses seviyesi kaç?"])
+    agent = _FakeAgent()
+    tts = _FakeTTS()
+    settings = BrainSettings(
+        wake_mode="whisper",
+        wake_silence_ms=500,
+        silence_ms=800,
+        wake_ack_phrase="Efendim?",
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_voice(
+            agent,  # type: ignore[arg-type]
+            settings,
+            use_wake=True,
+            use_ptt=False,
+            tts=tts,
+            mic_factory=lambda: _FakeMic(frames),
+            stt_override=stt,
+        )
+
+    assert tts.spoken == ["Efendim?", "yanıt: ses seviyesi kaç?"]
+    assert agent.calls == ["ses seviyesi kaç?"]

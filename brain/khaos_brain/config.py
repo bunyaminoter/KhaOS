@@ -69,6 +69,7 @@ class BrainSettings(BaseModel):
     wake_mode: Literal["whisper", "openwakeword"] = "whisper"
     wake_phrases: list[str] = Field(default_factory=default_wake_phrases)
     wake_silence_ms: int = 500
+    wake_ack_phrase: str = "Efendim?"
     wake_word_model: str = "hey_jarvis"
     wake_threshold: float = 0.5
     ptt_hotkey: str = "<ctrl>+<alt>+k"

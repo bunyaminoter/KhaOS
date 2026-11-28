@@ -1,4 +1,4 @@
-"""Text-to-speech backends (Edge-TTS + miniaudio playback, and NullTTS fallback)."""
+"""Text-to-speech backends (Edge-TTS + miniaudio playback, WakeAckSpeaker, and NullTTS)."""
 
 from __future__ import annotations
 
@@ -25,18 +25,26 @@ class NullTTS:
         print(f"🤖 KhaOS: {text}", flush=True)
 
 
-def _decode_and_play_sync(mp3_bytes: bytes) -> None:
+def decode_mp3_to_pcm(mp3_bytes: bytes, sample_rate: int = 24000) -> np.ndarray:
+    """Decode MP3 bytes into mono int16 PCM samples."""
     import miniaudio
-    import sounddevice as sd
 
     decoded = miniaudio.decode(
         mp3_bytes,
         output_format=miniaudio.SampleFormat.SIGNED16,
         nchannels=1,
-        sample_rate=24000,
+        sample_rate=sample_rate,
     )
-    samples = np.frombuffer(decoded.samples, dtype=np.int16)
-    sd.play(samples, 24000)
+    return np.frombuffer(decoded.samples, dtype=np.int16).copy()
+
+
+def play_pcm_sync(samples: np.ndarray, sample_rate: int = 24000) -> None:
+    """Play mono int16 PCM audio synchronously via sounddevice."""
+    if samples.size == 0:
+        return
+    import sounddevice as sd
+
+    sd.play(samples, sample_rate)
     sd.wait()
 
 
@@ -57,14 +65,56 @@ class EdgeTTS:
                 chunks.extend(item["data"])
         return bytes(chunks)
 
+    async def synthesize_pcm(self, text: str, sample_rate: int = 24000) -> np.ndarray:
+        """Synthesize text directly into mono int16 PCM samples."""
+        mp3_bytes = await self.synthesize_mp3(text)
+        if not mp3_bytes:
+            return np.zeros(0, dtype=np.int16)
+        return await asyncio.to_thread(decode_mp3_to_pcm, mp3_bytes, sample_rate)
+
     async def say(self, text: str) -> None:
         """Synthesize text and play audio through the default output device."""
         if not text.strip():
             return
         try:
-            mp3_bytes = await self.synthesize_mp3(text)
-            if not mp3_bytes:
+            pcm = await self.synthesize_pcm(text, sample_rate=24000)
+            if pcm.size == 0:
                 return
-            await asyncio.to_thread(_decode_and_play_sync, mp3_bytes)
+            await asyncio.to_thread(play_pcm_sync, pcm, 24000)
         except Exception as exc:
             logger.warning("EdgeTTS oynatma hatası (%s); metin çıktısıyla devam ediliyor.", exc)
+
+
+class WakeAckSpeaker:
+    """Pre-caches a short wake acknowledgment (e.g. 'Efendim?') for instant playback."""
+
+    def __init__(self, tts: TTSBackend, phrase: str = "Efendim?") -> None:
+        self._tts = tts
+        self.phrase = phrase.strip()
+        self._pcm: np.ndarray | None = None
+
+    async def prepare(self) -> None:
+        """Synthesize and cache the wake phrase once at startup when EdgeTTS is active."""
+        if not self.phrase or not isinstance(self._tts, EdgeTTS):
+            return
+        try:
+            pcm = await self._tts.synthesize_pcm(self.phrase, sample_rate=24000)
+            if pcm.size > 0:
+                self._pcm = pcm
+                logger.info("Wake ack audio cached (%r, %d samples)", self.phrase, pcm.size)
+        except Exception as exc:
+            logger.warning("Wake ack önbellekleme hatası (%s); canlı TTS denenecek.", exc)
+
+    async def ack(self) -> None:
+        """Play the cached acknowledgment instantly (or skip silently on NullTTS)."""
+        if not self.phrase:
+            return
+        if isinstance(self._tts, NullTTS):
+            return
+        if self._pcm is not None:
+            try:
+                await asyncio.to_thread(play_pcm_sync, self._pcm, 24000)
+                return
+            except Exception as exc:
+                logger.warning("Wake ack ses oynatma hatası: %s", exc)
+        await self._tts.say(self.phrase)

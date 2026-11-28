@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -60,6 +61,15 @@ def _terminate_process(proc: Any, name: str) -> None:
         return
     try:
         if proc.poll() is not None:
+            return
+        if sys.platform == "win32" and isinstance(proc, subprocess.Popen):
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                creationflags=_CREATE_NO_WINDOW,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
             return
         proc.terminate()
         try:

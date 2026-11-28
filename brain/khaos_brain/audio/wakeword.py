@@ -18,18 +18,10 @@ _WORD_RE = re.compile(r"[^\W_]+")
 
 
 def match_wake_phrase(text: str, phrases: Sequence[str]) -> tuple[bool, str]:
-    """Match a wake phrase at word offset 0 or 1 and return (matched, remaining_command)."""
+    """Match one or more leading wake phrases and return (matched, remaining_command)."""
     if not text.strip() or not phrases:
         return False, ""
 
-    spans = [
-        (turkish_lower(match.group()), match.start(), match.end())
-        for match in _WORD_RE.finditer(text)
-    ]
-    if not spans:
-        return False, ""
-
-    tokens = [tok for tok, _, _ in spans]
     normalized_phrases = sorted(
         (
             [turkish_lower(m.group()) for m in _WORD_RE.finditer(phrase)]
@@ -39,21 +31,42 @@ def match_wake_phrase(text: str, phrases: Sequence[str]) -> tuple[bool, str]:
         reverse=True,
     )
 
-    for offset in (0, 1):
-        if offset >= len(tokens):
-            continue
-        for p_tokens in normalized_phrases:
-            if not p_tokens:
-                continue
-            end_tok = offset + len(p_tokens)
-            if end_tok <= len(tokens) and tokens[offset:end_tok] == p_tokens:
-                cut_pos = spans[end_tok - 1][2]
-                remainder = text[cut_pos:].lstrip(" ,.!?:;-\"'")
-                if not remainder.strip(" ,.!?:;-\"'"):
-                    remainder = ""
-                return True, remainder
+    matched_any = False
+    current = text
+    while current.strip():
+        spans = [
+            (turkish_lower(match.group()), match.start(), match.end())
+            for match in _WORD_RE.finditer(current)
+        ]
+        if not spans:
+            break
 
-    return False, ""
+        tokens = [tok for tok, _, _ in spans]
+        offsets = (0,) if matched_any else (0, 1)
+        step_matched = False
+
+        for offset in offsets:
+            if offset >= len(tokens):
+                continue
+            for p_tokens in normalized_phrases:
+                if not p_tokens:
+                    continue
+                end_tok = offset + len(p_tokens)
+                if end_tok <= len(tokens) and tokens[offset:end_tok] == p_tokens:
+                    cut_pos = spans[end_tok - 1][2]
+                    current = current[cut_pos:].lstrip(" ,.!?:;-\"'")
+                    if not current.strip(" ,.!?:;-\"'"):
+                        current = ""
+                    matched_any = True
+                    step_matched = True
+                    break
+            if step_matched:
+                break
+
+        if not step_matched:
+            break
+
+    return (True, current) if matched_any else (False, "")
 
 
 class WakeWordDetector:
