@@ -29,9 +29,10 @@
 - [x] Yerel Türkçe STT (`faster-whisper` `large-v3-turbo`, RTX 5050 CUDA `float16` doğrulandı — `ctranslate2` CUDA device count: 1; CPU `small` `int8` fallback hazır)
 - [x] Doğal Türkçe TTS (`edge-tts` `tr-TR-EmelNeural` + `miniaudio` / `sounddevice`, `NullTTS` fallback)
 - [x] Unit ve WebSocket entegrasyon testleri (`pytest`: 23/23 geçti) ve `scripts/stt_smoke.py` (`Edge-TTS` → `WhisperSTT` CUDA üzerinde `'Ses seviyesini %30 yap.'` olarak doğrulandı)
+- [x] Canlı Ollama (`0.40.19`, `qwen2.5:7b`) + `khaos_core` + `khaos_brain` uçtan uca duman testi (`--once "ses seviyesi kaç?"` → `volume.get` çağrısıyla `'Ses seviyesi 100%! Mute durumunu değiştirmek istiyor musun?'`; `--once "bilgisayarı kapat"` → kapatma çalıştırılmadan `'Bilgisayarı kapatma işlemi yapılacak. Onaylıyor musun?'`)
 
 ## Bilinen Durumlar ve Sınırlar (Faz 2)
-- **Ollama Kurulumu:** `winget` üzerinden `Ollama.Ollama` indirmesi 0 baytta takıldığı için ajan ortamında otomatik kurulamadı. Kullanıcının `https://ollama.com/download` üzerinden Ollama'yı kurup `ollama pull qwen2.5:7b` çalıştırdıktan sonra canlı `--once "ses seviyesi kaç?"` testini doğrulaması gerekir.
+- **Ollama Soğuk Başlangıç Süresi:** `qwen2.5:7b` ilk kez belleğe yüklenirken varsayılan `llm_timeout_s=60.0` sınırını aşabilir; model sıcakken yanıt süresi ~0.4–1.6 sn aralığındadır (gerektiğinde `brain.json` içinden `llm_timeout_s` artırılabilir).
 - **Canlı Mikrofon / Hoparlör / Global Hotkey:** Fiziksel mikrofon ve hoparlör akışı ile `<ctrl>+<alt>+k` global kısayolu etkileşimli masaüstü oturumunda kullanıcı tarafından doğrulanmalıdır (`sounddevice` sistemde 16 ses cihazı algılamıştır).
 - **Özel "Hey KhaOS" Wake-Word:** `openWakeWord` hazır paketinde bulunmadığı için varsayılan `hey_jarvis` kullanılmaktadır; özel `.onnx` yolu `brain.json` içindeki `wake_word_model` ile verilebilir.
 

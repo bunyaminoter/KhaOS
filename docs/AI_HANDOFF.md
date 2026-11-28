@@ -36,5 +36,5 @@ cd C:\Projelerim\KhaOS\brain
 
 ## 5. Sıradaki İş
 1. Kullanıcının kendi etkileşimli masaüstü PowerShell'inde `mouse.move dx=50 dy=0` duman testini doğrulaması (ajan sandbox'ında Win32 Error 5 nedeniyle bloklanıyor).
-2. Kullanıcının Ollama'yı (`https://ollama.com/download`) kurup `ollama pull qwen2.5:7b` çektikten sonra `khaos_core` + `khaos_brain --once "ses seviyesi kaç?"` ve canlı sesli mod (mikrofon/hoparlör/PTT) testlerini doğrulaması (`winget` sandbox'ta 0 baytta takıldığı için ajan ortamında kurulamadı).
+2. Kullanıcının etkileşimli masaüstü oturumunda `khaos_core` + `khaos_brain` ile canlı mikrofon / hoparlör / `<ctrl>+<alt>+k` push-to-talk sesli modunu doğrulaması (Ollama `0.40.19` + `qwen2.5:7b` ve CUDA `faster-whisper` kurulu ve canlı metin/tool testleri doğrulanmış durumda).
 3. **Faz 3 — KhaOS Pulse:** `pulse/` altında Flutter Android istemcisi (düşük gecikmeli UDP Touchpad + Air-Mouse, Android `MediaSession` ile Huawei Watch Fit 2 medya kontrol köprüsü).
