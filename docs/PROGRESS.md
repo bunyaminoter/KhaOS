@@ -26,9 +26,9 @@
 - [x] `tools.py` (noktalı isimlerin `__` ile kodlanması, `confirm` alanının gizlenmesi, Gemini `sanitize_schema`)
 - [x] LLM sağlayıcı soyutlaması (`OllamaProvider` varsayılan `qwen2.5:7b`, `GeminiProvider` `gemini-2.5-flash`, `FakeLLMProvider`) ve `Agent` Türkçe onay akışı
 - [x] Wake-word (`"Hey KhaOS"` varsayılan `wake_mode="whisper"` enerji-tetikli sürekli dinleme + tek nefeste komut desteği; ayrıca `openWakeWord` `.onnx` modu ve push-to-talk `<ctrl>+<alt>+k`)
-- [x] Yerel Türkçe STT (`faster-whisper` `large-v3-turbo`, RTX 5050 CUDA `float16` doğrulandı — `ctranslate2` CUDA device count: 1; CPU `small` `int8` fallback hazır)
-- [x] Doğal Türkçe TTS (`edge-tts` `tr-TR-EmelNeural` + `miniaudio` / `sounddevice`, `NullTTS` fallback)
-- [x] Unit ve WebSocket entegrasyon testleri (`brain` `pytest`: 25/25 geçti; `core`: 23/23 geçti) ve `scripts/stt_smoke.py` (`Edge-TTS` `'Hey KhaOS, ses seviyesini yüzde otuz yap'` → `WhisperSTT` CUDA üzerinde `Wake matched: True | Remainder: 'ses seviyesini %30 yap.'`)
+- [x] Yerel Türkçe/İngilizce STT (`faster-whisper` `large-v3-turbo`, `stt_beam_size=3`, uygulama/marka `initial_prompt` ve halüsinasyon filtresi; RTX 5050 CUDA `float16` doğrulandı — `ctranslate2` CUDA device count: 1; CPU `small` `int8` fallback hazır)
+- [x] Doğal Türkçe TTS (`edge-tts` `tr-TR-EmelNeural` retry + Windows SAPI çevrimdışı fallback + `miniaudio` / `sounddevice`, `NullTTS` fallback)
+- [x] Unit ve WebSocket entegrasyon testleri (`brain` `pytest`: 38/38 geçti; `core`: 30/30 geçti; `launcher`: 6/6 geçti) ve `scripts/stt_smoke.py` (`Edge-TTS` `'Hey KhaOS, ses seviyesini yüzde otuz yap'` → `WhisperSTT` CUDA üzerinde `Wake matched: True | Remainder: 'ses seviyesini %30 yap.'`)
 - [x] Canlı Ollama (`0.40.19`, `qwen2.5:7b`) + `khaos_core` + `khaos_brain` uçtan uca duman testi (`--once "ses seviyesi kaç?"` → `volume.get` çağrısıyla `'Ses seviyesi 100%! Mute durumunu değiştirmek istiyor musun?'`; `--once "bilgisayarı kapat"` → kapatma çalıştırılmadan `'Bilgisayarı kapatma işlemi yapılacak. Onaylıyor musun?'`)
 - [x] `launcher/` Windows System Tray başlatıcısı (`khaos-launcher` + PyInstaller `KhaOS.exe`, Masaüstü kopyası, `HKCU\...\Run\KhaOS` otomatik başlangıç ve Ollama `keep_alive: 0` + Brain sonlandırma ile Oyun Modu GPU boşaltma — `pytest`: 4/4 geçti)
 
