@@ -41,7 +41,7 @@ class EndpointDetector:
     @property
     def threshold(self) -> float:
         """Current RMS speech detection threshold."""
-        return max(self._noise_floor * 3.0, 300.0)
+        return min(max(self._noise_floor * 2.2, 240.0), 700.0)
 
     def feed(self, frame: np.ndarray) -> bool:
         """Process one int16 PCM frame; return True when utterance recording ends."""
@@ -56,7 +56,7 @@ class EndpointDetector:
 
         if len(self._noise_samples) < self._calib_target:
             # Avoid corrupting initial noise floor if speech begins immediately
-            if rms < 1000.0:
+            if rms < 400.0:
                 self._noise_samples.append(rms)
                 self._noise_floor = float(np.median(self._noise_samples))
 

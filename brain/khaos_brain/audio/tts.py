@@ -41,6 +41,24 @@ def decode_mp3_to_pcm(mp3_bytes: bytes, sample_rate: int = 24000) -> np.ndarray:
     return np.frombuffer(decoded.samples, dtype=np.int16).copy()
 
 
+def trim_pcm_silence(
+    samples: np.ndarray,
+    *,
+    threshold: int = 250,
+    pad_samples: int = 1200,
+) -> np.ndarray:
+    """Trim leading and trailing silence from int16 PCM while leaving a short pad."""
+    arr = np.asarray(samples, dtype=np.int16).ravel()
+    if arr.size == 0:
+        return arr
+    active = np.flatnonzero(np.abs(arr.astype(np.int32)) >= threshold)
+    if active.size == 0:
+        return arr
+    start = max(0, int(active[0]) - pad_samples)
+    end = min(arr.size, int(active[-1]) + 1 + pad_samples)
+    return arr[start:end].copy()
+
+
 def pcm_to_wav_bytes(samples: np.ndarray, sample_rate: int = 24000) -> bytes:
     """Wrap mono int16 PCM samples into an in-memory RIFF/WAVE payload."""
     arr = np.asarray(samples, dtype=np.int16).ravel()
@@ -100,6 +118,7 @@ class EdgeTTS:
             return
         try:
             pcm = await self.synthesize_pcm(text, sample_rate=24000)
+            pcm = trim_pcm_silence(pcm)
             if pcm.size == 0:
                 return
             await asyncio.to_thread(play_pcm_sync, pcm, 24000)
@@ -121,9 +140,15 @@ class WakeAckSpeaker:
             return
         try:
             pcm = await self._tts.synthesize_pcm(self.phrase, sample_rate=24000)
-            if pcm.size > 0:
-                self._pcm = pcm
-                logger.info("Wake ack audio cached (%r, %d samples)", self.phrase, pcm.size)
+            trimmed = trim_pcm_silence(pcm)
+            if trimmed.size > 0:
+                self._pcm = trimmed
+                logger.info(
+                    "Wake ack audio cached (%r, %.2fs / %d samples)",
+                    self.phrase,
+                    trimmed.size / 24000.0,
+                    trimmed.size,
+                )
         except Exception as exc:
             logger.warning("Wake ack önbellekleme hatası (%s); canlı TTS denenecek.", exc)
 

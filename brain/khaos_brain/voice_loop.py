@@ -29,12 +29,14 @@ async def _record_utterance(
     silence_ms: int,
     max_s: float,
     min_speech_ms: int = 300,
+    no_speech_timeout_s: float = 5.0,
     seed_frames: list[np.ndarray] | None = None,
 ) -> tuple[bool, np.ndarray]:
     detector = EndpointDetector(
         silence_ms=silence_ms,
         max_s=max_s,
         min_speech_ms=min_speech_ms,
+        no_speech_timeout_s=no_speech_timeout_s,
     )
     if seed_frames:
         for frame in seed_frames:
@@ -241,12 +243,14 @@ async def run_voice(
                     logger.info("⚡ Uyandırma algılandı (%r); '%s' denip komut dinleniyor.", text, settings.wake_ack_phrase)
                     print(f"⚡ Uyandırma algılandı ({settings.wake_ack_phrase})", flush=True)
                     await _signal_listening()
-                    await asyncio.sleep(0.12)
                     mic.drain()
+                    print("⚡ Komut dinleniyor...", flush=True)
                     got_cmd, cmd_audio = await _record_utterance(
                         mic,
                         silence_ms=settings.silence_ms,
                         max_s=settings.max_record_s,
+                        min_speech_ms=200,
+                        no_speech_timeout_s=6.0,
                     )
                     if got_cmd:
                         cmd_text = await stt.transcribe(cmd_audio)

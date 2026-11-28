@@ -63,6 +63,6 @@ def test_vad_immediate_speech_does_not_corrupt_noise_floor() -> None:
         if det.feed(frame):
             break
 
-    assert det.threshold == 300.0
+    assert det.threshold == 240.0
     assert det.finished is True
     assert det.got_speech is True

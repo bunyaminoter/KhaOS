@@ -7,7 +7,15 @@ import wave
 
 import numpy as np
 
-from khaos_brain.audio.tts import NullTTS, WakeAckSpeaker, pcm_to_wav_bytes
+from khaos_brain.audio.tts import NullTTS, WakeAckSpeaker, pcm_to_wav_bytes, trim_pcm_silence
+
+
+def test_trim_pcm_silence_removes_leading_and_trailing_silence() -> None:
+    lead = np.zeros(12000, dtype=np.int16)
+    speech = np.full(6000, 1500, dtype=np.int16)
+    tail = np.zeros(24000, dtype=np.int16)
+    trimmed = trim_pcm_silence(np.concatenate([lead, speech, tail]), pad_samples=1200)
+    assert trimmed.size == 1200 + 6000 + 1200
 
 
 def test_pcm_to_wav_bytes_produces_valid_wave_header() -> None:
