@@ -9,8 +9,8 @@
 | **KhaOS Core** | [`core/`](core/) | Python 3.11, FastAPI, WebSockets, UDP, pynput, pycaw | Faz 1 (Aktif) |
 | **KhaOS Brain** | [`brain/`](brain/) | Python 3.11, "Hey KhaOS" Whisper Wake-Word, Faster-Whisper (CUDA), Ollama / Gemini, Edge-TTS | Faz 2 (Aktif) |
 | **KhaOS Launcher** | [`launcher/`](launcher/) | Python 3.11, pystray, Pillow, PyInstaller (`KhaOS.exe`), GPU Oyun Modu | Faz 2 (Aktif) |
-| **KhaOS Pulse** | [`pulse/`](pulse/) | Flutter (Android), UDP/WS, Gyroscope, MediaSession Bridge | Faz 3 (Planlandı) |
-| **KhaOS Link** | `core/` + `pulse/` | QR eşleştirme, şifreli yerel iletişim | Faz 4 (Planlandı) |
+| **KhaOS Pulse** | [`pulse/`](pulse/) | Flutter (Android), UDP/WS, Gyroscope, MediaSession Bridge | Faz 3 (Aktif) |
+| **KhaOS Link** | `core/` + `launcher/` + `pulse/` | QR eşleştirme, şifreli yerel iletişim | Faz 4 (Planlandı) |
 
 ## Hızlı Başlangıç (KhaOS Core)
 

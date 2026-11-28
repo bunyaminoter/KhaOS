@@ -76,6 +76,9 @@ class BrainSettings(BaseModel):
     silence_ms: int = 800
     max_record_s: float = 10.0
     mic_device: int | str | None = None
+    bridge_enabled: bool = True
+    bridge_host: str = "0.0.0.0"
+    bridge_port: int = 8767
     log_level: str = "INFO"
 
 

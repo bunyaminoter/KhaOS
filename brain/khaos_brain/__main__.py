@@ -114,16 +114,31 @@ async def _run_async(args: argparse.Namespace, settings: BrainSettings) -> int:
             await _run_text_repl(agent, tts)
             return 0
 
+        from khaos_brain.http_bridge import BrainHttpBridge
         from khaos_brain.voice_loop import run_voice
 
+        bridge: BrainHttpBridge | None = None
+        if settings.bridge_enabled:
+            bridge = BrainHttpBridge(
+                agent,
+                token,
+                host=settings.bridge_host,
+                port=settings.bridge_port,
+            )
+            await bridge.start()
+
         tts = _make_tts(settings, enabled=not args.no_tts)
-        await run_voice(
-            agent,
-            settings,
-            use_wake=not args.no_wake,
-            use_ptt=not args.no_ptt,
-            tts=tts,
-        )
+        try:
+            await run_voice(
+                agent,
+                settings,
+                use_wake=not args.no_wake,
+                use_ptt=not args.no_ptt,
+                tts=tts,
+            )
+        finally:
+            if bridge is not None:
+                await bridge.stop()
         return 0
     finally:
         await core.close()

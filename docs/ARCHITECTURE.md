@@ -97,3 +97,8 @@ flowchart LR
 - **`launcher/` (`khaos-launcher` / `KhaOS.exe`):** `pystray` + `Pillow` ile Windows sistem tepsisinden Ollama, `khaos_core` ve `khaos_brain` alt süreçlerini (`pythonw.exe`, `CREATE_NO_WINDOW`) yönetir.
 - **Tek Örnek & Başlangıç:** Win32 `CreateMutexW` tek örnek kilidi (`Local\KhaOSLauncherMutex`) ve `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\KhaOS` otomatik başlangıç kaydı içerir.
 - **Oyun Modu (GPU VRAM Boşaltma):** Durdur / Oyun Modu seçildiğinde Brain (`faster-whisper`) ve Core süreçleri kapatılır, Ollama'ya `keep_alive: 0` gönderilerek `qwen2.5:7b` VRAM'den anında atılır ve Launcher'ın başlattığı Ollama servisi sonlandırılır.
+
+### 3.9. KhaOS Pulse & Brain HTTP Köprüsü (Faz 3)
+- **Mobil İletişim (`pulse/`):** Flutter Android uygulaması `dart:io` `WebSocket` (`client="pulse-android"`) üzerinden şemalı aksiyonları, `RawDatagramSocket` üzerinden `KH` ikili UDP hareket/kaydırma/tıklama paketlerini doğrudan Core'a gönderir.
+- **Brain HTTP Köprüsü (`http_bridge.py`):** Brain sesli modda çalışırken `0.0.0.0:8767` üzerinde token korumalı (`X-KhaOS-Token`) `POST /ask` ve `GET /health` uç noktalarını açar; telefondan konuşma tanıma (`RecognizerIntent` `tr-TR`) veya metinle gelen komutlar `asyncio.Lock` altında `Agent.handle()` üzerinden çalıştırılır.
+- **Huawei Watch Fit 2 Köprüsü (`PulseMediaService.kt`):** Android tarafında `FOREGROUND_SERVICE_MEDIA_PLAYBACK` ön plan servisiyle aktif bir `MediaSession` ve `VolumeProvider` yayınlar; PC'deki parça bilgisi saate iletilirken saatin oynat/duraklat, ileri/geri ve ses +/- komutları `MethodChannel("com.khaos.pulse/bridge")` aracılığıyla PC'ye aktarılır.

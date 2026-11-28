@@ -186,3 +186,16 @@ Düşük gecikmeli fare ve kaydırma akışı için tasarlanmıştır. Tüm çok
 
 - `X-KhaOS-Token` başlığı eksik veya hatalıysa HTTP **`401 Unauthorized`** döner.
 - Aksiyon `ok=false` dönerse hata koduna göre uygun HTTP durum kodu (`404` unknown_action, `422` invalid_params, `400` confirmation_required, `500` action_failed) ile `ActionResult` JSON'ı döner.
+
+---
+
+## 4. KhaOS Brain HTTP Köprüsü (`http://<host>:8767`)
+
+KhaOS Pulse mobil uygulamasının sesli/yazılı doğal dil komutlarını KhaOS Brain'e iletmesi için `aiohttp` tabanlı hafif köprü:
+
+| Method & Path | Auth | Açıklama |
+| :--- | :--- | :--- |
+| `GET /health` | Yok | `{"status": "ok", "version": "0.1.0"}` döner |
+| `POST /ask` | `X-KhaOS-Token` | `{"text": "..."}` gövdesini `Agent.handle()` ile işler ve `{"ok": true, "reply": "..."}` döner |
+
+- Token değeri KhaOS Core `config.json` token'ı ile aynıdır (`secrets.compare_digest`). Eksik veya hatalıysa **`401 Unauthorized`** döner.

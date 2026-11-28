@@ -36,11 +36,16 @@
 - **Ollama Soğuk Başlangıç Süresi:** `qwen2.5:7b` ilk kez belleğe yüklenirken `llm_timeout_s` varsayılanı `120.0` saniyeye çıkarıldı; model sıcakken yanıt süresi ~0.4–1.6 sn aralığındadır.
 - **Canlı Mikrofon / Hoparlör / Tepsi Menüsü:** Fiziksel mikrofon ve hoparlör akışı, sürekli `"Hey KhaOS"` dinlemesi ve Masaüstündeki `KhaOS.exe` tepsi menüsü etkileşimli masaüstü oturumunda kullanıcı tarafından doğrulanmalıdır (`sounddevice` sistemde 16 ses cihazı algılamıştır).
 
-## Faz 3 — KhaOS Pulse (Flutter Mobil & Watch Fit 2 Köprüsü — Planlandı)
-- [ ] `pulse/` altında `flutter create`
-- [ ] Düşük gecikmeli UDP Touchpad + Air-Mouse (Jiroskop)
-- [ ] Android `MediaSession` ile Huawei Watch Fit 2 medya kontrol köprüsü
-- [ ] Uzaktan Bas-Konuş mikrofon akışı ve canlı sistem durumu paneli
+## Faz 3 — KhaOS Pulse (Flutter Mobil & Watch Fit 2 Köprüsü)
+- [x] `pulse/` altında `flutter create` (Android `com.khaos.khaos_pulse`, `minSdk = 26`)
+- [x] Düşük gecikmeli UDP Touchpad (`KH` ikili protokolü) + Jiroskop Air-Mouse (`sensors_plus`)
+- [x] Android `MediaSession` + `VolumeProvider` ön plan servisi (`PulseMediaService.kt`) ile Huawei Watch Fit 2 medya & ses kontrol köprüsü
+- [x] Brain HTTP köprüsü (`BrainHttpBridge`, `:8767`, `POST /ask`) + Android Bas-Konuş (`RecognizerIntent` `tr-TR`) ve canlı sistem/uygulama durumu paneli
+- [x] Test & Kurulum doğrulaması (`flutter test`: 3/3 geçti, `flutter analyze`: 0 sorun, `brain` `pytest`: 31/31 geçti, `core` `pytest`: 23/23 geçti, `app-debug.apk` derlendi ve `adb` ile `23090RA98I` cihazına yüklendi)
+
+## Bilinen Durumlar ve Sınırlar (Faz 3)
+- **LAN & Güvenlik Duvarı:** Core sunucusu yerel ağ bağlantısı için `%APPDATA%\KhaOS\config.json` içinde `"host": "0.0.0.0"` olarak güncellendi. Telefondan canlı bağlantı öncesi Windows Güvenlik Duvarı'nda `8765/TCP`, `8766/UDP` ve `8767/TCP` portlarına izin verilmesi ve `KhaOS.exe`'nin yeniden başlatılması gerekir.
+- **Canlı Cihaz Testi:** Touchpad/Air-Mouse akıcılığı, Watch Fit 2 medya tuşları ve uzaktan Bas-Konuş akışı fiziksel telefon + saat üzerinden kullanıcı tarafından doğrulanmalıdır.
 
 ## Faz 4 — KhaOS Link (Güvenlik & Ürünleştirme — Planlandı)
 - [ ] QR kod ile kolay mobil eşleştirme ve `0.0.0.0` LAN yapılandırması

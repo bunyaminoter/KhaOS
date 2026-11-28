@@ -30,6 +30,12 @@ cd C:\Projelerim\KhaOS\brain
 cd C:\Projelerim\KhaOS\launcher
 .\.venv\Scripts\python -m pytest -q
 .\.venv\Scripts\python scripts\build_exe.py
+
+# KhaOS Pulse (Flutter Android)
+cd C:\Projelerim\KhaOS\pulse
+flutter test
+flutter analyze
+flutter build apk --debug
 ```
 
 ## 4. Dikkat Edilecek Kritik Kurallar
@@ -40,6 +46,5 @@ cd C:\Projelerim\KhaOS\launcher
 - Unit testler daima `fake` backend'lerle koşmalıdır; gerçek ses/fare/güç API'lerini tetiklemeyin.
 
 ## 5. Sıradaki İş
-1. Kullanıcının kendi etkileşimli masaüstü PowerShell'inde `mouse.move dx=50 dy=0` duman testini doğrulaması (ajan sandbox'ında Win32 Error 5 nedeniyle bloklanıyor).
-2. Kullanıcının masaüstündeki `KhaOS.exe` sistem tepsisi uygulamasını açıp sürekli `"Hey KhaOS"` dinlemesini ve Oyun Modu (GPU boşaltma) akışını doğrulaması.
-3. **Faz 3 — KhaOS Pulse:** `pulse/` altında Flutter Android istemcisi (düşük gecikmeli UDP Touchpad + Air-Mouse, Android `MediaSession` ile Huawei Watch Fit 2 medya kontrol köprüsü).
+1. Kullanıcının kendi etkileşimli masaüstü PowerShell'inde `mouse.move dx=50 dy=0` duman testini ve Windows Güvenlik Duvarı port izinlerini (`8765/TCP`, `8766/UDP`, `8767/TCP`) açıp telefonda yüklü **KhaOS Pulse** + **Huawei Watch Fit 2** canlı testini doğrulaması.
+2. **Faz 4 — KhaOS Link:** QR kod ile kolay mobil eşleştirme (manuel token/IP yazmadan bağlanma) ve şifreli yerel ağ iletimi.

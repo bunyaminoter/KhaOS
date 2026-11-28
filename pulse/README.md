@@ -1,17 +1,28 @@
-# KhaOS Pulse (Faz 3 — Planlandı)
+# KhaOS Pulse
 
-**KhaOS Pulse**, akıllı telefon (Android) ve **Huawei Watch Fit 2** üzerinden KhaOS Core'u uzaktan yönetmek için geliştirilecek Flutter uygulamasıdır.
+**KhaOS Pulse**, Android telefon ve **Huawei Watch Fit 2** üzerinden KhaOS Core ve KhaOS Brain'i yerel ağda kontrol eden Flutter uygulamasıdır.
 
-> Not: Bu klasör Faz 3'te `flutter create` ile oluşturulacaktır. Faz 1 kapsamında sadece planlama notu olarak yer alır.
+## Özellikler
 
-## Planlanan Özellikler
+- **Touchpad & Air-Mouse (UDP `KH`):**
+  - 1 parmak sürükleme (fare imleci), kısa dokunuş (sol tık), çift dokunuş (çift tık), 2 parmak hareket (kaydırma), 2 parmak dokunuş (sağ tık) ve Sürükle Kilidi.
+  - Jiroskop (`sensors_plus`) tabanlı **Air-Mouse** (aç/kapa anahtarı ve basılı tut modu).
+  - Hızlı klavye metin yazma (`keyboard.type_text`) ve Enter tuşu.
+- **Medya & Huawei Watch Fit 2 Köprüsü (`PulseMediaService`):**
+  - Ön plan servisi (`FOREGROUND_SERVICE_MEDIA_PLAYBACK`) ile Android `MediaSession` ve `VolumeProvider` yayınlar.
+  - PC'deki o an çalan şarkı/sanatçı bilgisi saate yansır; saatteki oynat/duraklat, ileri/geri ve ses +/- tuşları WebSocket üzerinden doğrudan PC'yi yönetir.
+- **Uzaktan Bas-Konuş & Metin Asistanı:**
+  - Android konuşma tanıma (`RecognizerIntent`, `tr-TR`) veya metin girişi ile KhaOS Brain HTTP köprüsüne (`POST /ask`, port `8767`) komut gönderir; tehlikeli aksiyonlarda tek dokunuş onay/ret butonları sunar.
+- **Sistem & Bağlantı Paneli:**
+  - Canlı CPU, RAM, pil durumu, izinli uygulamaları (`apps.open`) tek dokunuşla açma ve onaylı güç kontrolleri (Kilitle / Uyku / Kapat / İptal).
 
-1. **Düşük Gecikmeli Touchpad & Air-Mouse:**
-   - Parmak hareketlerini UDP (`KH` ikili protokolü, port `8766`) üzerinden PC'ye 60–120 Hz hızında aktarır.
-   - Tek dokunuş sol tık, çift parmak sağ tık, iki parmak kaydırma ve jiroskop tabanlı Air-Mouse modu.
-2. **Uzaktan Bas-Konuş (Push-to-Talk) Mikrofon:**
-   - Ses akışını veya metne çevrilmiş komutu WebSocket üzerinden KhaOS Brain/Core'a gönderir.
-3. **Huawei Watch Fit 2 MediaSession Köprüsü:**
-   - Android tarafında saatin medya kontrol ekranının bağlanabileceği bir `MediaSession` oluşturarak saatin ileri/geri/duraklat tuşlarını PC medya veya özel aksiyonlara yönlendirir.
-4. **Canlı Durum Paneli:**
-   - PC'deki o an çalan şarkı, ses seviyesi ve sistem istatistiklerini (CPU/RAM/Batarya) gösterir.
+## Geliştirme ve Kurulum
+
+```powershell
+cd C:\Projelerim\KhaOS\pulse
+flutter pub get
+flutter test
+flutter analyze
+flutter build apk --debug
+adb install -r build\app\outputs\flutter-apk\app-debug.apk
+```
