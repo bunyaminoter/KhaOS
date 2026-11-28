@@ -42,7 +42,11 @@ async def _record_utterance(
                 return detector.got_speech, detector.audio()
 
     while not detector.finished:
-        frame = await mic.read()
+        try:
+            frame = await asyncio.wait_for(mic.read(), timeout=3.0)
+        except TimeoutError:
+            logger.warning("Mikrofon akışı 3 sn boyunca kare göndermedi; kayıt sonlandırılıyor.")
+            break
         detector.feed(frame)
     return detector.got_speech, detector.audio()
 
@@ -237,6 +241,7 @@ async def run_voice(
                     logger.info("⚡ Uyandırma algılandı (%r); '%s' denip komut dinleniyor.", text, settings.wake_ack_phrase)
                     print(f"⚡ Uyandırma algılandı ({settings.wake_ack_phrase})", flush=True)
                     await _signal_listening()
+                    await asyncio.sleep(0.12)
                     mic.drain()
                     got_cmd, cmd_audio = await _record_utterance(
                         mic,
@@ -247,6 +252,10 @@ async def run_voice(
                         cmd_text = await stt.transcribe(cmd_audio)
                         if cmd_text:
                             await _handle_and_speak(agent, active_tts, cmd_text)
+                        else:
+                            logger.info("Komut algılanmadı (boş transkript), dinlemeye dönülüyor.")
+                    else:
+                        logger.info("Komut algılanmadı (sessizlik), dinlemeye dönülüyor.")
 
                 pending_asked_at = time.monotonic() if agent.has_pending_confirmation else 0.0
                 mic.drain()

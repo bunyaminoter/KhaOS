@@ -30,6 +30,7 @@ def is_startup_enabled(
 def enable_startup(
     exe_path: Path | str,
     *,
+    args: str = "--minimized",
     value_name: str = STARTUP_VALUE_NAME,
     subkey: str = DEFAULT_RUN_SUBKEY,
 ) -> None:
@@ -38,9 +39,11 @@ def enable_startup(
         return
     import winreg
 
-    quoted = f'"{Path(exe_path).resolve()}"'
+    command = f'"{Path(exe_path).resolve()}"'
+    if args.strip():
+        command = f"{command} {args.strip()}"
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, subkey) as key:
-        winreg.SetValueEx(key, value_name, 0, winreg.REG_SZ, quoted)
+        winreg.SetValueEx(key, value_name, 0, winreg.REG_SZ, command)
 
 
 def disable_startup(

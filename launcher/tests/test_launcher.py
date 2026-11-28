@@ -6,6 +6,7 @@ import sys
 import winreg
 from pathlib import Path
 
+from khaos_launcher.gui import classify_log_line
 from khaos_launcher.icon import create_status_image
 from khaos_launcher.manager import ServiceManager
 from khaos_launcher.paths import resolve_repo_root, save_launcher_repo_root
@@ -146,8 +147,11 @@ def test_startup_registry_isolated_subkey(tmp_path: Path) -> None:
 
     try:
         assert is_startup_enabled(value_name="KhaOS_Test", subkey=test_subkey) is False
-        enable_startup(exe, value_name="KhaOS_Test", subkey=test_subkey)
+        enable_startup(exe, args="--minimized", value_name="KhaOS_Test", subkey=test_subkey)
         assert is_startup_enabled(value_name="KhaOS_Test", subkey=test_subkey) is True
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, test_subkey, 0, winreg.KEY_READ) as key:
+            val, _ = winreg.QueryValueEx(key, "KhaOS_Test")
+            assert val.endswith('--minimized')
         disable_startup(value_name="KhaOS_Test", subkey=test_subkey)
         assert is_startup_enabled(value_name="KhaOS_Test", subkey=test_subkey) is False
     finally:
@@ -155,3 +159,14 @@ def test_startup_registry_isolated_subkey(tmp_path: Path) -> None:
             winreg.DeleteKey(winreg.HKEY_CURRENT_USER, test_subkey)
         except OSError:
             pass
+
+
+def test_classify_log_line_tags() -> None:
+    assert classify_log_line("🎤 Sen: ses seviyesi kaç?") == ("user", False)
+    assert classify_log_line("🤖 KhaOS: Ses seviyesi yüzde 50.") == ("assistant", False)
+    assert classify_log_line("⚡ Uyandırma algılandı (Efendim?)") == ("wake", False)
+    assert classify_log_line(
+        "2026-11-28 18:45:55 [INFO] khaos_brain.voice_loop: Wake-word eşleşmedi, duyulan: 'Merhaba'"
+    ) == ("heard", True)
+    assert classify_log_line("2026-11-28 [INFO] faster_whisper: Processing audio") == ("skip", False)
+    assert classify_log_line("2026-11-28 [WARNING] something happened") == ("warn", False)

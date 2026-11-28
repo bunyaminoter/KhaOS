@@ -56,6 +56,12 @@ def main() -> None:
         "PIL.Image",
         "--hidden-import",
         "PIL.ImageDraw",
+        "--hidden-import",
+        "tkinter",
+        "--hidden-import",
+        "tkinter.ttk",
+        "--hidden-import",
+        "tkinter.scrolledtext",
         str(entry),
     ]
     print("Running PyInstaller...")
@@ -72,8 +78,8 @@ def main() -> None:
     cfg_path = save_launcher_repo_root(repo_root)
     print(f"Saved launcher config: {cfg_path}")
 
-    enable_startup(dist_exe)
-    print(f"Registered Windows startup entry -> {dist_exe}")
+    enable_startup(dist_exe, args="--minimized")
+    print(f"Registered Windows startup entry -> {dist_exe} --minimized")
 
 
 if __name__ == "__main__":

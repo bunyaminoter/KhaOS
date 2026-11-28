@@ -1,21 +1,31 @@
-"""Single-instance Win32 mutex guard for KhaOS Launcher."""
+"""Single-instance Win32 mutex and show-window signal guard for KhaOS Launcher."""
 
 from __future__ import annotations
 
 import ctypes
 import sys
+import threading
+from collections.abc import Callable
 
 _ERROR_ALREADY_EXISTS = 183
-_MB_OK = 0x0
-_MB_ICONINFORMATION = 0x40
+_EVENT_MODIFY_STATE = 0x0002
+_WAIT_OBJECT_0 = 0
 
 
 class SingleInstanceLock:
     """Prevent multiple simultaneous KhaOS Launcher tray processes."""
 
-    def __init__(self, name: str = "Local\\KhaOSLauncherMutex") -> None:
+    def __init__(
+        self,
+        name: str = "Local\\KhaOSLauncherMutex",
+        event_name: str = "Local\\KhaOSLauncherShowEvent",
+    ) -> None:
         self._name = name
+        self._event_name = event_name
         self._handle: int | None = None
+        self._event_handle: int | None = None
+        self._stop_event = threading.Event()
+        self._listener_thread: threading.Thread | None = None
 
     def acquire(self) -> bool:
         """Acquire mutex; return False if another instance already holds it."""
@@ -30,23 +40,58 @@ class SingleInstanceLock:
             kernel32.CloseHandle(handle)
             return False
         self._handle = int(handle)
+        ev = kernel32.CreateEventW(None, False, False, self._event_name)
+        if ev:
+            self._event_handle = int(ev)
         return True
 
-    def release(self) -> None:
-        """Release mutex handle if held."""
-        if sys.platform != "win32" or self._handle is None:
+    def start_show_listener(self, on_show: Callable[[], None]) -> None:
+        """Listen in background for show-window signals from secondary launches."""
+        if sys.platform != "win32" or not self._event_handle:
             return
-        ctypes.windll.kernel32.CloseHandle(self._handle)
-        self._handle = None
+
+        kernel32 = ctypes.windll.kernel32
+        ev_handle = self._event_handle
+
+        def _watch() -> None:
+            while not self._stop_event.is_set():
+                res = kernel32.WaitForSingleObject(ev_handle, 500)
+                if self._stop_event.is_set():
+                    break
+                if res == _WAIT_OBJECT_0:
+                    try:
+                        on_show()
+                    except Exception:
+                        pass
+
+        self._listener_thread = threading.Thread(target=_watch, daemon=True)
+        self._listener_thread.start()
+
+    def release(self) -> None:
+        """Release mutex and event handles if held."""
+        self._stop_event.set()
+        if sys.platform != "win32":
+            return
+        kernel32 = ctypes.windll.kernel32
+        if self._event_handle is not None:
+            kernel32.SetEvent(self._event_handle)
+            kernel32.CloseHandle(self._event_handle)
+            self._event_handle = None
+        if self._handle is not None:
+            kernel32.CloseHandle(self._handle)
+            self._handle = None
 
 
-def show_already_running_dialog() -> None:
-    """Inform the user that KhaOS is already running in the system tray."""
+def signal_existing_instance(event_name: str = "Local\\KhaOSLauncherShowEvent") -> bool:
+    """Signal an already-running KhaOS Launcher instance to bring its window to front."""
     if sys.platform != "win32":
-        return
-    ctypes.windll.user32.MessageBoxW(
-        None,
-        "KhaOS zaten sistem tepsisinde (sağ alt köşe) çalışıyor.",
-        "KhaOS",
-        _MB_OK | _MB_ICONINFORMATION,
-    )
+        return False
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenEventW(_EVENT_MODIFY_STATE, False, event_name)
+    if not handle:
+        return False
+    try:
+        kernel32.SetEvent(handle)
+    finally:
+        kernel32.CloseHandle(handle)
+    return True

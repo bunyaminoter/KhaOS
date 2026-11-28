@@ -138,3 +138,33 @@ def read_core_health_url() -> str:
         base = ws_url[6:].split("/", 1)[0]
         return f"https://{base}/health"
     return default_health
+
+
+def read_brain_bridge_port() -> int:
+    """Read local Brain HTTP bridge port from brain.json, defaulting to 8767."""
+    brain_cfg = get_config_dir() / "brain.json"
+    if not brain_cfg.exists():
+        return 8767
+    try:
+        raw = json.loads(brain_cfg.read_text(encoding="utf-8-sig"))
+        return int(raw.get("bridge_port") or 8767)
+    except (OSError, json.JSONDecodeError, ValueError):
+        return 8767
+
+
+def read_core_token() -> str | None:
+    """Read Core auth token from env, brain.json, or config.json."""
+    env_tok = os.environ.get("KHAOS_TOKEN")
+    if env_tok:
+        return env_tok
+    for filename, key in (("brain.json", "core_token"), ("config.json", "token")):
+        cfg = get_config_dir() / filename
+        if cfg.exists():
+            try:
+                raw = json.loads(cfg.read_text(encoding="utf-8-sig"))
+                val = raw.get(key)
+                if isinstance(val, str) and val:
+                    return val
+            except (OSError, json.JSONDecodeError):
+                continue
+    return None

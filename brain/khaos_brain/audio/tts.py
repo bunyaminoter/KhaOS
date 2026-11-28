@@ -1,9 +1,12 @@
-"""Text-to-speech backends (Edge-TTS + miniaudio playback, WakeAckSpeaker, and NullTTS)."""
+"""Text-to-speech backends (Edge-TTS + winsound/miniaudio playback, WakeAckSpeaker, and NullTTS)."""
 
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
+import sys
+import wave
 from typing import Protocol
 
 import numpy as np
@@ -38,10 +41,29 @@ def decode_mp3_to_pcm(mp3_bytes: bytes, sample_rate: int = 24000) -> np.ndarray:
     return np.frombuffer(decoded.samples, dtype=np.int16).copy()
 
 
+def pcm_to_wav_bytes(samples: np.ndarray, sample_rate: int = 24000) -> bytes:
+    """Wrap mono int16 PCM samples into an in-memory RIFF/WAVE payload."""
+    arr = np.asarray(samples, dtype=np.int16).ravel()
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(arr.tobytes())
+    return buf.getvalue()
+
+
 def play_pcm_sync(samples: np.ndarray, sample_rate: int = 24000) -> None:
-    """Play mono int16 PCM audio synchronously via sounddevice."""
+    """Play mono int16 PCM audio without blocking PortAudio InputStream on Windows."""
     if samples.size == 0:
         return
+    if sys.platform == "win32":
+        import winsound
+
+        wav_bytes = pcm_to_wav_bytes(samples, sample_rate=sample_rate)
+        winsound.PlaySound(wav_bytes, winsound.SND_MEMORY)
+        return
+
     import sounddevice as sd
 
     sd.play(samples, sample_rate)
