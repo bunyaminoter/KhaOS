@@ -246,3 +246,49 @@ async def test_agent_whatsapp_confirmation_and_empty_reply(sample_schemas) -> No
     assert core.calls == [
         ("whatsapp.send_message", {"contact": "Abim", "text": "nasılsın", "confirm": True})
     ]
+
+
+async def test_agent_pending_wake_override_and_zero_closed_count(sample_schemas) -> None:
+    close_schema = {
+        "name": "apps.close",
+        "description": "Close an app.",
+        "dangerous": True,
+        "params_schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "confirm": {"type": "boolean", "default": False},
+            },
+            "required": ["name"],
+        },
+    }
+
+    class _ZeroCloseCore(FakeCoreBridge):
+        async def call(self, name: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+            self.calls.append((name, dict(params or {})))
+            if name == "apps.close":
+                return {"ok": True, "data": {"name": (params or {}).get("name"), "closed_count": 0}}
+            return {"ok": True, "data": {}}
+
+    core = _ZeroCloseCore([*sample_schemas, close_schema])
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(tool_calls=[ToolCall(id="1", name="apps__close", arguments={"name": "masraf"})]),
+            LLMResponse(tool_calls=[ToolCall(id="2", name="apps__close", arguments={"name": "whatsapp"})]),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    first_prompt = await agent.handle("Masrafı kapat")
+    assert "masraf" in first_prompt and "Onaylıyor musun?" in first_prompt
+    assert core.calls == []
+
+    # Saying a new wake command supersedes the pending confirmation instead of just cancelling.
+    second_prompt = await agent.handle("Hey KhaOS, WhatsApp uygulamasını kapat.")
+    assert "whatsapp" in second_prompt and "Onaylıyor musun?" in second_prompt
+    assert core.calls == []
+
+    closed_reply = await agent.handle("Evet.")
+    assert closed_reply == "whatsapp açık görünmüyor."
+    assert core.calls == [("apps.close", {"name": "whatsapp", "confirm": True})]

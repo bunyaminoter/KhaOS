@@ -7,6 +7,7 @@ import pytest
 from khaos_core.actions.context import ActionContext
 from khaos_core.actions.registry import ActionRegistry
 from khaos_core.actions.whatsapp import normalize_phone
+from khaos_core.backends.system_win import _matches_process_name
 from khaos_core.config import load_settings
 
 
@@ -182,3 +183,10 @@ async def test_whatsapp_search_fallback_focuses_open_window(
     }
     assert ("focus_window", ("whatsapp",)) in fake_ctx.system.calls
     assert not any(name == "open_app" for name, _ in fake_ctx.system.calls)
+
+
+def test_matches_process_name_handles_store_suffix() -> None:
+    assert _matches_process_name("WhatsApp.Root.exe", "WhatsApp.exe") is True
+    assert _matches_process_name("WhatsApp.exe", "WhatsApp.exe") is True
+    assert _matches_process_name("Coder.exe", "Code.exe") is False
+    assert _matches_process_name("notepad.exe", "notepad.exe") is True

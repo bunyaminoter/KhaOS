@@ -124,11 +124,26 @@ class Agent:
                 logger.info("Executing confirmed dangerous action: %s", pending.action_name)
                 result = await self._core.call(pending.action_name, params)
                 if result.get("ok"):
+                    data = result.get("data")
+                    if (
+                        pending.action_name == "apps.close"
+                        and isinstance(data, dict)
+                        and data.get("closed_count") == 0
+                    ):
+                        app_name = str(pending.params.get("name") or "Uygulama")
+                        return f"{app_name} açık görünmüyor."
                     return f"{pending.label} işlemi başlatıldı."
                 err = result.get("error") or {}
                 msg = err.get("message") or "Bilinmeyen hata"
                 return f"İşlem başarısız oldu: {msg}"
-            return "İptal edildi."
+            from khaos_brain.audio.wakeword import match_wake_phrase
+
+            matched, remainder = match_wake_phrase(text, self._settings.wake_phrases)
+            if matched and remainder:
+                logger.info("Pending confirmation superseded by new wake command: %s", remainder)
+                text = remainder
+            else:
+                return "İptal edildi."
 
         self._conversation.add_user(text)
         used_any_tool = False
