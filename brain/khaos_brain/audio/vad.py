@@ -56,7 +56,7 @@ class EndpointDetector:
 
         if len(self._noise_samples) < self._calib_target:
             # Avoid corrupting initial noise floor if speech begins immediately
-            if rms < 1000.0 or not self._noise_samples:
+            if rms < 1000.0:
                 self._noise_samples.append(rms)
                 self._noise_floor = float(np.median(self._noise_samples))
 

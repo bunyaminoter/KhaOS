@@ -7,6 +7,7 @@ import contextlib
 import logging
 import time
 from collections import deque
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -22,22 +23,40 @@ from khaos_brain.config import BrainSettings
 logger = logging.getLogger(__name__)
 
 
+def _tone_segment(freq_hz: float, duration_s: float, sample_rate: int = 24000, amp: float = 0.30) -> np.ndarray:
+    n = int(sample_rate * duration_s)
+    t = np.linspace(0.0, duration_s, n, endpoint=False)
+    wave = amp * np.sin(2.0 * np.pi * freq_hz * t)
+    fade = min(n // 6, int(sample_rate * 0.01))
+    if fade > 0:
+        env = np.ones(n, dtype=np.float64)
+        env[:fade] = np.linspace(0.0, 1.0, fade)
+        env[-fade:] = np.linspace(1.0, 0.0, fade)
+        wave = wave * env
+    return wave.astype(np.float32)
+
+
 def _play_beep_sync() -> None:
     try:
         import sounddevice as sd
 
         sample_rate = 24000
-        duration_s = 0.12
-        t = np.linspace(0.0, duration_s, int(sample_rate * duration_s), endpoint=False)
-        tone = (0.15 * np.sin(2.0 * np.pi * 880.0 * t)).astype(np.float32)
-        sd.play(tone, sample_rate)
+        gap = np.zeros(int(sample_rate * 0.025), dtype=np.float32)
+        chime = np.concatenate(
+            [
+                _tone_segment(880.0, 0.09, sample_rate, amp=0.30),
+                gap,
+                _tone_segment(1174.66, 0.13, sample_rate, amp=0.30),
+            ]
+        )
+        sd.play(chime, sample_rate)
         sd.wait()
     except Exception as exc:
-        logger.debug("Beep playback skipped: %s", exc)
+        logger.warning("Bip sesi çalınamadı: %s", exc)
 
 
 async def _record_utterance(
-    mic: MicStream,
+    mic: Any,
     *,
     silence_ms: int,
     max_s: float,
@@ -81,13 +100,22 @@ async def run_voice(
     use_wake: bool = True,
     use_ptt: bool = True,
     tts: TTSBackend | None = None,
+    beep_fn: Callable[[], None] | None = None,
+    mic_factory: Callable[[], Any] | None = None,
+    stt_override: Any = None,
 ) -> None:
     """Run the continuous voice assistant loop until cancelled/interrupted."""
     active_tts: TTSBackend = tts or NullTTS()
-    stt = WhisperSTT(settings)
-    print("Whisper modeli hazırlanıyor...", flush=True)
-    await asyncio.to_thread(stt.warmup)
-    print(f"STT hazır (cihaz={stt.active_device}).", flush=True)
+    play_beep = beep_fn or _play_beep_sync
+    make_mic = mic_factory or (lambda: MicStream(device=settings.mic_device))
+
+    if stt_override is not None:
+        stt = stt_override
+    else:
+        stt = WhisperSTT(settings)
+        print("Whisper modeli hazırlanıyor...", flush=True)
+        await asyncio.to_thread(stt.warmup)
+        print(f"STT hazır (cihaz={stt.active_device}).", flush=True)
 
     wake_detector: WakeWordDetector | None = None
     use_whisper_wake = use_wake and settings.wake_mode == "whisper"
@@ -128,7 +156,7 @@ async def run_voice(
         triggers.append(f"wake-word ({settings.wake_word_model})")
     if hotkey_listener is not None:
         triggers.append(f"PTT ({settings.ptt_hotkey})")
-    if not triggers:
+    if not triggers and stt_override is None:
         raise RuntimeError(
             "Ne wake-word ne de push-to-talk başlatılabildi. --text modunu kullanabilirsiniz."
         )
@@ -139,12 +167,12 @@ async def run_voice(
     pending_asked_at = 0.0
 
     try:
-        async with MicStream(device=settings.mic_device) as mic:
+        async with make_mic() as mic:
             while True:
                 if ptt_event.is_set():
                     ptt_event.clear()
                     pre_roll.clear()
-                    await asyncio.to_thread(_play_beep_sync)
+                    await asyncio.to_thread(play_beep)
                     mic.drain()
                     got_speech, audio = await _record_utterance(
                         mic,
@@ -169,7 +197,8 @@ async def run_voice(
 
                 if wake_detector is not None:
                     if wake_detector.process(frame):
-                        await asyncio.to_thread(_play_beep_sync)
+                        logger.info("Wake-word (openWakeWord) algılandı, komut bekleniyor.")
+                        await asyncio.to_thread(play_beep)
                         mic.drain()
                         got_speech, audio = await _record_utterance(
                             mic,
@@ -226,9 +255,12 @@ async def run_voice(
                     continue
 
                 if remainder:
+                    logger.info("Wake-word + tek nefeste komut: %r", remainder)
                     await _handle_and_speak(agent, active_tts, remainder, echo_text=text)
                 else:
-                    await asyncio.to_thread(_play_beep_sync)
+                    logger.info("⚡ Uyandırma algılandı (%r); bip çalınıp komut dinleniyor.", text)
+                    print("⚡ Uyandırma algılandı, komutunuzu söyleyin...", flush=True)
+                    await asyncio.to_thread(play_beep)
                     mic.drain()
                     got_cmd, cmd_audio = await _record_utterance(
                         mic,

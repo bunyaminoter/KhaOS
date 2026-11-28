@@ -82,12 +82,14 @@ class ServiceManager:
         popen_fn: Callable[..., Any] = subprocess.Popen,
         http_ok_fn: Callable[[str], bool] = _http_get_ok,
         unload_fn: Callable[[str, str], bool] = unload_ollama_model,
+        brain_startup_check_s: float = 1.5,
     ) -> None:
         self.repo_root = repo_root
         self._on_state_change = on_state_change
         self._popen = popen_fn
         self._http_ok = http_ok_fn
         self._unload = unload_fn
+        self._brain_startup_check_s = brain_startup_check_s
 
         self._lock = threading.RLock()
         self.state: ServiceState = "stopped"
@@ -194,6 +196,12 @@ class ServiceManager:
                     creationflags=_CREATE_NO_WINDOW,
                     env=self._child_env(),
                 )
+                if self._brain_startup_check_s > 0:
+                    time.sleep(self._brain_startup_check_s)
+                    if self._brain_proc.poll() is not None:
+                        raise RuntimeError(
+                            "KhaOS Brain başlatılamadı (brain.log dosyasını kontrol edin)"
+                        )
                 self._set_state("running")
                 return True
             except Exception as exc:

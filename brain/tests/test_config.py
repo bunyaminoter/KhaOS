@@ -46,3 +46,13 @@ def test_resolve_core_token_priority(tmp_config_dir, monkeypatch: pytest.MonkeyP
     # 1st priority: KHAOS_TOKEN env
     monkeypatch.setenv("KHAOS_TOKEN", "from-env")
     assert resolve_core_token(settings) == "from-env"
+
+
+def test_load_brain_settings_handles_utf8_bom(tmp_config_dir) -> None:
+    cfg_path = get_brain_config_path()
+    payload = json.dumps({"wake_mode": "whisper", "llm_timeout_s": 120.0})
+    cfg_path.write_bytes(b"\xef\xbb\xbf" + payload.encode("utf-8"))
+
+    settings = load_brain_settings()
+    assert settings.wake_mode == "whisper"
+    assert settings.llm_timeout_s == 120.0

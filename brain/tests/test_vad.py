@@ -53,3 +53,16 @@ def test_vad_stops_at_max_duration() -> None:
     assert det.finished is True
     assert det.got_speech is True
     assert det.audio().size <= 16000 + 1280
+
+
+def test_vad_immediate_speech_does_not_corrupt_noise_floor() -> None:
+    det = EndpointDetector(silence_ms=400, max_s=5.0, min_speech_ms=240)
+    sequence = _sine_frames(6) + _silence(10)
+
+    for frame in sequence:
+        if det.feed(frame):
+            break
+
+    assert det.threshold == 300.0
+    assert det.finished is True
+    assert det.got_speech is True

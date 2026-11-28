@@ -56,7 +56,7 @@ def resolve_repo_root() -> Path:
     cfg_path = get_launcher_config_path()
     if cfg_path.exists():
         try:
-            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+            raw = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
             cfg_root = raw.get("repo_root")
             if isinstance(cfg_root, str) and cfg_root:
                 candidate = Path(cfg_root).expanduser().resolve()
@@ -112,7 +112,7 @@ def read_brain_ollama_config() -> tuple[str, str]:
     if not brain_cfg.exists():
         return default_url, default_model
     try:
-        raw = json.loads(brain_cfg.read_text(encoding="utf-8"))
+        raw = json.loads(brain_cfg.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
         return default_url, default_model
     url = str(raw.get("ollama_url") or default_url).rstrip("/")
@@ -127,7 +127,7 @@ def read_core_health_url() -> str:
     if not brain_cfg.exists():
         return default_health
     try:
-        raw = json.loads(brain_cfg.read_text(encoding="utf-8"))
+        raw = json.loads(brain_cfg.read_text(encoding="utf-8-sig"))
         ws_url = str(raw.get("core_url") or "")
     except (OSError, json.JSONDecodeError):
         return default_health

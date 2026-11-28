@@ -96,6 +96,7 @@ def test_service_manager_start_and_stop_unloads_ollama(tmp_path: Path, monkeypat
         popen_fn=fake_popen,
         http_ok_fn=fake_http_ok,
         unload_fn=fake_unload,
+        brain_startup_check_s=0.0,
     )
 
     assert mgr.start_all() is True
@@ -109,6 +110,31 @@ def test_service_manager_start_and_stop_unloads_ollama(tmp_path: Path, monkeypat
     assert all(p.terminated for p in procs)
     assert unloaded == [("http://127.0.0.1:11434", "qwen2.5:7b")]
     assert states == ["starting", "running", "stopped"]
+
+
+def test_service_manager_detects_early_brain_crash(tmp_path: Path, monkeypatch) -> None:
+    repo = _make_fake_repo(tmp_path / "repo")
+    monkeypatch.setenv("KHAOS_CONFIG_DIR", str(tmp_path / "cfg"))
+
+    class _CrashingBrain(_FakeProc):
+        def poll(self) -> int | None:
+            return 1
+
+    def fake_popen(cmd, **kwargs):
+        if "khaos_brain" in " ".join(cmd):
+            return _CrashingBrain()
+        return _FakeProc()
+
+    mgr = ServiceManager(
+        repo,
+        popen_fn=fake_popen,
+        http_ok_fn=lambda url: True,
+        unload_fn=lambda url, model: True,
+        brain_startup_check_s=0.01,
+    )
+    assert mgr.start_all() is False
+    assert mgr.state == "stopped"
+    assert mgr.last_error and "KhaOS Brain" in mgr.last_error
 
 
 def test_startup_registry_isolated_subkey(tmp_path: Path) -> None:

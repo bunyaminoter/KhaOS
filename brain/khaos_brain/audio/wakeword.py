@@ -48,7 +48,9 @@ def match_wake_phrase(text: str, phrases: Sequence[str]) -> tuple[bool, str]:
             end_tok = offset + len(p_tokens)
             if end_tok <= len(tokens) and tokens[offset:end_tok] == p_tokens:
                 cut_pos = spans[end_tok - 1][2]
-                remainder = text[cut_pos:].lstrip(" ,.!?:;-")
+                remainder = text[cut_pos:].lstrip(" ,.!?:;-\"'")
+                if not remainder.strip(" ,.!?:;-\"'"):
+                    remainder = ""
                 return True, remainder
 
     return False, ""

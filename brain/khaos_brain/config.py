@@ -89,7 +89,7 @@ def load_brain_settings(path: Path | None = None) -> BrainSettings:
         save_brain_settings(settings, target)
         return settings
 
-    raw = json.loads(target.read_text(encoding="utf-8"))
+    raw = json.loads(target.read_text(encoding="utf-8-sig"))
     return BrainSettings.model_validate(raw)
 
 
@@ -105,7 +105,7 @@ def resolve_core_token(settings: BrainSettings) -> str:
     core_cfg = get_config_dir() / "config.json"
     if core_cfg.exists():
         try:
-            raw = json.loads(core_cfg.read_text(encoding="utf-8"))
+            raw = json.loads(core_cfg.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError) as exc:
             raise RuntimeError(f"Failed to read Core config at {core_cfg}: {exc}") from exc
         token = raw.get("token")
