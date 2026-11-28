@@ -241,7 +241,7 @@ async def test_agent_whatsapp_confirmation_and_empty_reply(sample_schemas) -> No
     assert "Abim" in prompt and "nasılsın" in prompt and "Onaylıyor musun?" in prompt
     assert core.calls == []
 
-    done_msg = await agent.handle("evet")
+    done_msg = await agent.handle("Onay veriyorum.")
     assert "başlatıldı" in done_msg
     assert core.calls == [
         ("whatsapp.send_message", {"contact": "Abim", "text": "nasılsın", "confirm": True})

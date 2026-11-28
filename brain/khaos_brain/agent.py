@@ -22,10 +22,10 @@ SYSTEM_PROMPT = (
     "ekran görüntüsü almak için system__screenshot, pano için clipboard__get/clipboard__set ve "
     "WhatsApp mesajı göndermek için whatsapp__send_message (rehber için whatsapp__contacts_list / whatsapp__contact_save) kullan. "
     "Uygun araç yoksa veya komut anlaşılmadıysa asla başka uygulama açma ya da sonuç uydurma; kısaca bunu yapamayacağını veya tekrar etmesini söyle. "
-    "Tehlikeli işlemlerde onay isteme işini sistem yapar, sen doğrudan aracı çağır."
+    "Kullanıcı bir işlem istediğinde (ör. WhatsApp mesajı gönderme, uygulama/bilgisayar kapatma) asla kendin metinle onay isteme veya ne yapacağını anlatma; her zaman doğrudan ilgili aracı çağır, onay akışını sistem otomatik yönetir."
 )
 
-_APPROVAL_WORDS = frozenset({"evet", "onaylıyorum", "onayla", "tamam", "olur", "yap"})
+_APPROVAL_WORDS = frozenset({"evet", "onay", "onaylıyorum", "onayla", "tamam", "olur", "yap", "gönder"})
 _REJECTION_WORDS = frozenset({"hayır", "iptal", "vazgeç", "dur"})
 
 _DANGEROUS_LABELS = {
