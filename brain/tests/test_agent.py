@@ -148,3 +148,101 @@ async def test_agent_stops_at_max_tool_rounds(sample_schemas) -> None:
     assert reply == "İsteği tamamlayamadım."
     assert len(core.calls) == 2
     assert provider.conversations[0].trim_calls == [4]
+
+
+async def test_agent_whatsapp_confirmation_and_empty_reply(sample_schemas) -> None:
+    schemas = [
+        *sample_schemas,
+        {
+            "name": "whatsapp.send_message",
+            "description": "Send a WhatsApp message.",
+            "dangerous": True,
+            "params_schema": {
+                "type": "object",
+                "properties": {
+                    "contact": {"type": "string"},
+                    "text": {"type": "string"},
+                    "confirm": {"type": "boolean", "default": False},
+                },
+                "required": ["contact", "text"],
+            },
+        },
+    ]
+    core = FakeCoreBridge(schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(text=None, tool_calls=[]),
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="1",
+                        name="whatsapp__send_message",
+                        arguments={"contact": "abim", "text": "nasılsın"},
+                    )
+                ]
+            ),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    empty_reply = await agent.handle("anlaşılmaz şey")
+    assert empty_reply == "Anlayamadım, tekrar söyler misin?"
+
+    prompt = await agent.handle("abime nasılsın yaz")
+    assert "abim kişisine 'nasılsın' WhatsApp mesajı gönderme" in prompt
+    assert "Onaylıyor musun?" in prompt
+    assert core.calls == []
+
+    confirmed = await agent.handle("evet")
+    assert "başlatıldı" in confirmed
+    assert core.calls == [
+        ("whatsapp.send_message", {"contact": "abim", "text": "nasılsın", "confirm": True})
+    ]
+
+
+async def test_agent_whatsapp_confirmation_and_empty_reply(sample_schemas) -> None:
+    wa_schema = {
+        "name": "whatsapp.send_message",
+        "description": "Send a WhatsApp message.",
+        "dangerous": True,
+        "params_schema": {
+            "type": "object",
+            "properties": {
+                "contact": {"type": "string"},
+                "text": {"type": "string"},
+                "confirm": {"type": "boolean", "default": False},
+            },
+            "required": ["contact", "text"],
+        },
+    }
+    core = FakeCoreBridge([*sample_schemas, wa_schema])
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(text=""),
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="1",
+                        name="whatsapp__send_message",
+                        arguments={"contact": "Abim", "text": "nasılsın"},
+                    )
+                ]
+            ),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    empty_reply = await agent.handle("anlamsız")
+    assert empty_reply == "Anlayamadım, tekrar söyler misin?"
+
+    prompt = await agent.handle("Abim'e nasılsın yaz")
+    assert "Abim" in prompt and "nasılsın" in prompt and "Onaylıyor musun?" in prompt
+    assert core.calls == []
+
+    done_msg = await agent.handle("evet")
+    assert "başlatıldı" in done_msg
+    assert core.calls == [
+        ("whatsapp.send_message", {"contact": "Abim", "text": "nasılsın", "confirm": True})
+    ]

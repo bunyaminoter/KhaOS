@@ -147,6 +147,8 @@ async def run_voice(
     pre_roll: deque[np.ndarray] = deque(maxlen=6)
     noise_rms = 100.0
     pending_asked_at = 0.0
+    cmd_prompt = settings.stt_command_prompt or None
+    wake_prompt = f"Hey KhaOS. {settings.stt_command_prompt}".strip()
 
     try:
         async with make_mic() as mic:
@@ -162,7 +164,7 @@ async def run_voice(
                         max_s=settings.max_record_s,
                     )
                     if got_speech:
-                        text = await stt.transcribe(audio)
+                        text = await stt.transcribe(audio, initial_prompt=cmd_prompt)
                         if text:
                             await _handle_and_speak(agent, active_tts, text)
                             pending_asked_at = (
@@ -188,7 +190,7 @@ async def run_voice(
                             max_s=settings.max_record_s,
                         )
                         if got_speech:
-                            text = await stt.transcribe(audio)
+                            text = await stt.transcribe(audio, initial_prompt=cmd_prompt)
                             if text:
                                 await _handle_and_speak(agent, active_tts, text)
                                 pending_asked_at = (
@@ -220,7 +222,7 @@ async def run_voice(
                 if not got_speech:
                     continue
 
-                text = await stt.transcribe(audio, initial_prompt="Hey KhaOS.")
+                text = await stt.transcribe(audio, initial_prompt=wake_prompt)
                 if not text:
                     continue
 
@@ -253,7 +255,7 @@ async def run_voice(
                         no_speech_timeout_s=6.0,
                     )
                     if got_cmd:
-                        cmd_text = await stt.transcribe(cmd_audio)
+                        cmd_text = await stt.transcribe(cmd_audio, initial_prompt=cmd_prompt)
                         if cmd_text:
                             await _handle_and_speak(agent, active_tts, cmd_text)
                         else:

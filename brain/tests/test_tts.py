@@ -7,7 +7,13 @@ import wave
 
 import numpy as np
 
-from khaos_brain.audio.tts import NullTTS, WakeAckSpeaker, pcm_to_wav_bytes, trim_pcm_silence
+from khaos_brain.audio.tts import (
+    EdgeTTS,
+    NullTTS,
+    WakeAckSpeaker,
+    pcm_to_wav_bytes,
+    trim_pcm_silence,
+)
 
 
 def test_trim_pcm_silence_removes_leading_and_trailing_silence() -> None:
@@ -36,3 +42,30 @@ async def test_wake_ack_speaker_skips_null_tts(capsys) -> None:
     await speaker.ack()
     captured = capsys.readouterr()
     assert captured.out == ""
+
+
+async def test_edge_tts_retries_and_uses_offline_fallback(monkeypatch) -> None:
+    attempts = 0
+
+    async def fake_stream_flaky(self, text: str) -> bytes:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise TimeoutError("transient timeout")
+        return b"mp3-ok"
+
+    monkeypatch.setattr(EdgeTTS, "_stream_mp3_once", fake_stream_flaky)
+    tts = EdgeTTS()
+    res = await tts.synthesize_mp3("Merhaba", retries=2)
+    assert res == b"mp3-ok"
+    assert attempts == 2
+
+    offline_calls: list[str] = []
+
+    async def fake_stream_always_fail(self, text: str) -> bytes:
+        raise TimeoutError("offline")
+
+    monkeypatch.setattr(EdgeTTS, "_stream_mp3_once", fake_stream_always_fail)
+    tts_off = EdgeTTS(offline_fallback=lambda txt: offline_calls.append(txt) or True)
+    await tts_off.say("Bağlantı yok")
+    assert offline_calls == ["Bağlantı yok"]

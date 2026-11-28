@@ -11,7 +11,7 @@ import webbrowser
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import psutil
 import screen_brightness_control as sbc
@@ -247,3 +247,8 @@ class WindowsSystemBackend:
                 raise RuntimeError("SetClipboardData failed")
         finally:
             _user32.CloseClipboard()
+
+    def open_whatsapp_chat(self, phone_digits: str, text: str) -> dict[str, Any]:
+        uri = f"whatsapp://send?phone={phone_digits}&text={quote(text)}"
+        os.startfile(uri)  # noqa: S606 - constructed WhatsApp URI with digits + encoded text
+        return {"uri": f"whatsapp://send?phone={phone_digits}", "phone": phone_digits, "method": "uri"}

@@ -65,7 +65,13 @@ class BrainSettings(BaseModel):
     stt_model: str = "large-v3-turbo"
     stt_device: str = "cuda"
     stt_compute_type: str = "float16"
-    language: str = "tr"
+    stt_beam_size: int = 3
+    stt_command_prompt: str = (
+        "WhatsApp, YouTube, Discord, Spotify, Steam, Chrome, Opera, Edge, "
+        "VS Code, Valorant, Riot, Epic Games, Wikipedia, Google, VLC, Terminal, "
+        "Paint, Word, Excel, KhaOS."
+    )
+    language: str = "tr"  # "tr" or "auto" for automatic bilingual detection
     wake_mode: Literal["whisper", "openwakeword"] = "whisper"
     wake_phrases: list[str] = Field(default_factory=default_wake_phrases)
     wake_silence_ms: int = 500

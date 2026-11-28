@@ -1,4 +1,4 @@
-"""Text-to-speech backends (Edge-TTS + winsound/miniaudio playback, WakeAckSpeaker, and NullTTS)."""
+"""Text-to-speech backends (Edge-TTS with retry + Windows SAPI fallback, WakeAckSpeaker, NullTTS)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import io
 import logging
 import sys
 import wave
+from collections.abc import Callable
 from typing import Protocol
 
 import numpy as np
@@ -88,14 +89,39 @@ def play_pcm_sync(samples: np.ndarray, sample_rate: int = 24000) -> None:
     sd.wait()
 
 
+def speak_offline_windows_sync(text: str) -> bool:
+    """Offline Windows SAPI speech fallback when Edge-TTS is unreachable."""
+    if sys.platform != "win32" or not text.strip():
+        return False
+    try:
+        import comtypes
+        import comtypes.client
+
+        comtypes.CoInitialize()
+        try:
+            voice = comtypes.client.CreateObject("SAPI.SpVoice")
+            voice.Speak(text)
+            return True
+        finally:
+            comtypes.CoUninitialize()
+    except Exception as exc:
+        logger.debug("Offline SAPI fallback failed: %s", exc)
+        return False
+
+
 class EdgeTTS:
-    """Natural Turkish TTS via Microsoft Edge online neural voices."""
+    """Natural Turkish TTS via Microsoft Edge online neural voices with retry & offline fallback."""
 
-    def __init__(self, voice: str = "tr-TR-EmelNeural") -> None:
+    def __init__(
+        self,
+        voice: str = "tr-TR-EmelNeural",
+        *,
+        offline_fallback: Callable[[str], bool] | None = None,
+    ) -> None:
         self.voice = voice
+        self._offline_fallback = offline_fallback or speak_offline_windows_sync
 
-    async def synthesize_mp3(self, text: str) -> bytes:
-        """Synthesize text into MP3 bytes using edge-tts."""
+    async def _stream_mp3_once(self, text: str) -> bytes:
         import edge_tts
 
         communicate = edge_tts.Communicate(text, self.voice)
@@ -105,6 +131,19 @@ class EdgeTTS:
                 chunks.extend(item["data"])
         return bytes(chunks)
 
+    async def synthesize_mp3(self, text: str, *, retries: int = 2) -> bytes:
+        """Synthesize text into MP3 bytes using edge-tts, retrying transient errors."""
+        last_exc: Exception | None = None
+        for attempt in range(max(1, retries)):
+            try:
+                return await self._stream_mp3_once(text)
+            except Exception as exc:
+                last_exc = exc
+                if attempt + 1 < retries:
+                    await asyncio.sleep(0.35)
+        assert last_exc is not None
+        raise last_exc
+
     async def synthesize_pcm(self, text: str, sample_rate: int = 24000) -> np.ndarray:
         """Synthesize text directly into mono int16 PCM samples."""
         mp3_bytes = await self.synthesize_mp3(text)
@@ -113,7 +152,7 @@ class EdgeTTS:
         return await asyncio.to_thread(decode_mp3_to_pcm, mp3_bytes, sample_rate)
 
     async def say(self, text: str) -> None:
-        """Synthesize text and play audio through the default output device."""
+        """Synthesize text and play audio, falling back to offline SAPI on network failure."""
         if not text.strip():
             return
         try:
@@ -123,7 +162,8 @@ class EdgeTTS:
                 return
             await asyncio.to_thread(play_pcm_sync, pcm, 24000)
         except Exception as exc:
-            logger.warning("EdgeTTS oynatma hatası (%s); metin çıktısıyla devam ediliyor.", exc)
+            logger.warning("EdgeTTS oynatma hatası (%s); çevrimdışı SAPI deneniyor.", exc)
+            await asyncio.to_thread(self._offline_fallback, text)
 
 
 class WakeAckSpeaker:

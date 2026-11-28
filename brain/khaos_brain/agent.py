@@ -15,11 +15,13 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (
     "Sen KhaOS'sun, kullanıcının Windows bilgisayarını kontrol eden sesli asistansın. "
-    "Yanıtların sesli okunacak: kısa (1-2 cümle), Türkçe, markdown veya emoji kullanma. "
+    "Yanıtların sesli okunacak: kısa (1-2 cümle), Türkçe veya kullanıcının dilinde, markdown veya emoji kullanma. "
     "Bilgisayarda işlem gerektiren her istekte araçları kullan, sonuç uydurma. "
     "Uygulama açmak için apps__open (listeyi görmek için apps__list), web siteleri için web__open_url, "
     "YouTube/Google/Spotify/Wikipedia araması için web__search, pencere değiştirmek için window__focus, "
-    "ekran görüntüsü almak için system__screenshot ve pano için clipboard__get/clipboard__set kullan. "
+    "ekran görüntüsü almak için system__screenshot, pano için clipboard__get/clipboard__set ve "
+    "WhatsApp mesajı göndermek için whatsapp__send_message (rehber için whatsapp__contacts_list / whatsapp__contact_save) kullan. "
+    "Uygun araç yoksa veya komut anlaşılmadıysa asla başka uygulama açma ya da sonuç uydurma; kısaca bunu yapamayacağını veya tekrar etmesini söyle. "
     "Tehlikeli işlemlerde onay isteme işini sistem yapar, sen doğrudan aracı çağır."
 )
 
@@ -64,6 +66,10 @@ def _dangerous_action_label(action_name: str, params: dict[str, Any]) -> str:
     if action_name == "apps.close":
         app_name = str(params.get("name") or "uygulama")
         return f"{app_name} uygulamasını kapatma"
+    if action_name == "whatsapp.send_message":
+        contact = str(params.get("contact") or "kişi")
+        msg = str(params.get("text") or "")
+        return f"{contact} kişisine '{msg}' WhatsApp mesajı gönderme"
     return f"{action_name} işlemi"
 
 
@@ -125,11 +131,16 @@ class Agent:
             return "İptal edildi."
 
         self._conversation.add_user(text)
+        used_any_tool = False
         try:
             for _ in range(self._settings.max_tool_rounds):
                 response = await self._conversation.generate()
                 if not response.tool_calls:
-                    return response.text or "Tamam."
+                    if response.text:
+                        return response.text
+                    return "İşlem tamamlandı." if used_any_tool else "Anlayamadım, tekrar söyler misin?"
+
+                used_any_tool = True
 
                 tool_results: list[tuple[ToolCall, dict[str, Any]]] = []
                 pending_prompt: str | None = None

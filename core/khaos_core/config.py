@@ -49,6 +49,7 @@ class Settings(BaseModel):
     udp_port: int = 8766
     token: str = Field(default_factory=lambda: secrets.token_urlsafe(24))
     app_aliases: dict[str, AppAlias] = Field(default_factory=default_app_aliases)
+    contacts: dict[str, str] = Field(default_factory=dict)
     log_level: str = "INFO"
 
 

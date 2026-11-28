@@ -1,17 +1,38 @@
-"""Local Turkish speech-to-text using faster-whisper with CUDA/CPU fallback."""
+"""Local Turkish/bilingual speech-to-text using faster-whisper with CUDA/CPU fallback."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Any
 
 import numpy as np
 
+from khaos_brain.agent import turkish_lower
 from khaos_brain.audio.cuda_setup import add_nvidia_dll_dirs
 from khaos_brain.config import BrainSettings
 
 logger = logging.getLogger(__name__)
+
+_HALLUCINATIONS = frozenset(
+    {
+        "izlediğiniz için teşekkür ederim",
+        "izlediğiniz için teşekkürler",
+        "abone olmayı unutmayın",
+        "beğenmeyi unutmayın",
+        "altyazı mk",
+        "thank you for watching",
+        "thanks for watching",
+        "subscribe",
+    }
+)
+
+
+def is_hallucination(text: str) -> bool:
+    """Return True if transcript matches a known Whisper silence/YouTube hallucination."""
+    normalized = " ".join(re.findall(r"[^\W_]+", turkish_lower(text)))
+    return normalized in _HALLUCINATIONS
 
 
 class WhisperSTT:
@@ -63,15 +84,22 @@ class WhisperSTT:
         if audio_int16.size == 0:
             return ""
         audio_f32 = audio_int16.astype(np.float32) / 32768.0
+        lang = (self._settings.language or "").strip().lower()
         kwargs: dict[str, Any] = {
-            "language": self._settings.language,
-            "beam_size": 1,
+            "language": None if lang in {"", "auto"} else lang,
+            "beam_size": self._settings.stt_beam_size,
             "vad_filter": True,
+            "condition_on_previous_text": False,
+            "no_speech_threshold": 0.65,
         }
         if initial_prompt:
             kwargs["initial_prompt"] = initial_prompt
         segments, _ = self._model.transcribe(audio_f32, **kwargs)
-        return " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
+        text = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
+        if text and is_hallucination(text):
+            logger.info("Filtered Whisper hallucination: %r", text)
+            return ""
+        return text
 
     async def transcribe(
         self,

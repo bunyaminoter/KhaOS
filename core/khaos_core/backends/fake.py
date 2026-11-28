@@ -194,3 +194,7 @@ class FakeSystemBackend:
     def set_clipboard(self, text: str) -> None:
         self.clipboard_text = text
         self.calls.append(("set_clipboard", (text,)))
+
+    def open_whatsapp_chat(self, phone_digits: str, text: str) -> dict[str, Any]:
+        self.calls.append(("open_whatsapp_chat", (phone_digits, text)))
+        return {"uri": f"whatsapp://send?phone={phone_digits}", "phone": phone_digits, "method": "fake"}
