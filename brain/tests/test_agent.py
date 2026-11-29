@@ -350,3 +350,28 @@ async def test_agent_blocks_hallucinated_youtube_url_and_redirects_to_youtube_pl
     reply = await agent.handle("YouTube'da seni dert etmeler şarkısını aç")
     assert reply == "Seni Dert Etmeler açıldı."
     assert core.calls == [("web.youtube_play", {"query": "seni dert etmeler"})]
+
+
+async def test_agent_recovers_bare_tool_name_text_reply(sample_schemas) -> None:
+    media_schemas = [
+        *sample_schemas,
+        {
+            "name": "media.stop",
+            "description": "Pause media.",
+            "dangerous": False,
+            "params_schema": {"type": "object", "properties": {}},
+        },
+    ]
+    core = FakeCoreBridge(media_schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(text="media__stop", tool_calls=[]),
+            LLMResponse(text="Müzik durduruldu."),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    reply = await agent.handle("Çalan müziği durdur.")
+    assert reply == "Müzik durduruldu."
+    assert core.calls == [("media.stop", {})]

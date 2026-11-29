@@ -19,7 +19,32 @@ class WinRTMediaBackend:
         self._keyboard.press(key)
         self._keyboard.release(key)
 
+    def _winrt_session_command(self, method_name: str) -> bool:
+        try:
+            from winrt.windows.media.control import (
+                GlobalSystemMediaTransportControlsSessionManager as SessionManager,
+            )
+        except ImportError:
+            return False
+
+        async def _invoke() -> bool:
+            manager = await SessionManager.request_async()
+            session = manager.get_current_session()
+            if session is None:
+                return False
+            fn = getattr(session, method_name, None)
+            if fn is None:
+                return False
+            return bool(await fn())
+
+        try:
+            return asyncio.run(_invoke())
+        except Exception:
+            return False
+
     def play_pause(self) -> None:
+        if self._winrt_session_command("try_toggle_play_pause_async"):
+            return
         self._tap(Key.media_play_pause)
 
     def next_track(self) -> None:
@@ -29,6 +54,14 @@ class WinRTMediaBackend:
         self._tap(Key.media_previous)
 
     def stop(self) -> None:
+        if self._winrt_session_command("try_pause_async"):
+            return
+        if self._winrt_session_command("try_stop_async"):
+            return
+        play_pause_key = getattr(Key, "media_play_pause", None)
+        if play_pause_key is not None:
+            self._tap(play_pause_key)
+            return
         media_stop = getattr(Key, "media_stop", None)
         if media_stop is None:
             raise RuntimeError("media_stop key is not supported on this platform")

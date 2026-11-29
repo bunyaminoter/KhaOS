@@ -95,7 +95,7 @@ async def test_voice_loop_wait_for_command_plays_beep_and_runs_command() -> None
 
     assert len(beeps) == 1
     assert stt.prompts == [
-        f"Hey KhaOS. {settings.stt_command_prompt}",
+        "Hey KhaOS.",
         settings.stt_command_prompt,
     ]
     assert agent.calls == ["ses seviyesi kaç?"]

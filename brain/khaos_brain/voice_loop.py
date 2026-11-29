@@ -184,7 +184,7 @@ async def run_voice(
     pending_asked_at = 0.0
     last_level_ts = 0.0
     cmd_prompt = settings.stt_command_prompt or None
-    wake_prompt = f"Hey KhaOS. {settings.stt_command_prompt}".strip()
+    wake_prompt = "Hey KhaOS."
 
     try:
         async with make_mic() as mic:

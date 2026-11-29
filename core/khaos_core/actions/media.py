@@ -26,7 +26,7 @@ def media_previous(ctx: ActionContext, params: EmptyParams) -> dict[str, Any]:
     return {"status": "skipped_previous"}
 
 
-@action("media.stop", "Stop media playback.", EmptyParams)
+@action("media.stop", "Pause or stop active media playback (Spotify, YouTube, etc.).", EmptyParams)
 def media_stop(ctx: ActionContext, params: EmptyParams) -> dict[str, Any]:
     ctx.media.stop()
     return {"status": "stopped"}

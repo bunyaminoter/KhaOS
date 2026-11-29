@@ -242,3 +242,25 @@ def test_local_ui_server_auth_snapshot_and_logs(tmp_path: Path, monkeypatch) -> 
             assert "KhaOS Control Center" in html
     finally:
         srv.stop()
+
+
+def test_single_instance_lock_blocks_second_acquire() -> None:
+    import os
+
+    from khaos_launcher.single_instance import SingleInstanceLock
+
+    suffix = f"Test_{os.getpid()}_{id(object())}"
+    lock1 = SingleInstanceLock(name=f"Local\\KhaOS_{suffix}", event_name=f"Local\\KhaOS_Ev_{suffix}")
+    lock2 = SingleInstanceLock(name=f"Local\\KhaOS_{suffix}", event_name=f"Local\\KhaOS_Ev_{suffix}")
+    try:
+        assert lock1.acquire() is True
+        assert lock2.acquire() is False
+    finally:
+        lock2.release()
+        lock1.release()
+
+    lock3 = SingleInstanceLock(name=f"Local\\KhaOS_{suffix}", event_name=f"Local\\KhaOS_Ev_{suffix}")
+    try:
+        assert lock3.acquire() is True
+    finally:
+        lock3.release()

@@ -22,6 +22,7 @@ SYSTEM_PROMPT = (
     "Google/Spotify/Wikipedia araması için web__search, pencere değiştirmek için window__focus, "
     "ekran görüntüsü almak için system__screenshot, pano için clipboard__get/clipboard__set ve "
     "WhatsApp mesajı göndermek için whatsapp__send_message (rehber için whatsapp__contacts_list / whatsapp__contact_save) kullan. "
+    "Müzik/video durdurmak, duraklatmak veya devam ettirmek için media__stop veya media__play_pause aracını çağır; asla araç adını düz metin olarak yazma. "
     "Uygun araç yoksa veya komut anlaşılmadıysa asla başka uygulama açma ya da sonuç uydurma; kısaca bunu yapamayacağını veya tekrar etmesini söyle. "
     "Kullanıcı bir işlem istediğinde (ör. WhatsApp mesajı gönderme, uygulama/bilgisayar kapatma) asla kendin metinle onay isteme veya ne yapacağını anlatma; her zaman doğrudan ilgili aracı çağır, onay akışını sistem otomatik yönetir."
 )
@@ -100,6 +101,24 @@ def _is_hallucinated_youtube_url(url: str, user_text: str) -> bool:
     return True
 
 
+def _parse_text_tool_call(
+    text: str,
+    specs_by_encoded: dict[str, ToolSpec],
+) -> ToolCall | None:
+    """Recover a no-arg tool call when the LLM emits a bare tool name as text."""
+    candidate = text.strip().strip("`").strip()
+    if candidate.endswith("()"):
+        candidate = candidate[:-2].strip()
+    candidate = candidate.rstrip(".:;!")
+    spec = specs_by_encoded.get(candidate)
+    if spec is None:
+        return None
+    required = spec.parameters.get("required") or []
+    if required:
+        return None
+    return ToolCall(id="text-fallback-0", name=candidate, arguments={})
+
+
 class Agent:
     """Orchestrates user turns, LLM tool calls, Core dispatch, and confirmations."""
 
@@ -175,7 +194,14 @@ class Agent:
         try:
             for _ in range(self._settings.max_tool_rounds):
                 response = await self._conversation.generate()
-                if not response.tool_calls:
+                tool_calls = list(response.tool_calls or [])
+                if not tool_calls and response.text:
+                    recovered = _parse_text_tool_call(response.text, self._specs_by_encoded)
+                    if recovered is not None:
+                        logger.warning("Recovered bare tool call from text reply: %s", recovered.name)
+                        tool_calls = [recovered]
+
+                if not tool_calls:
                     if response.text:
                         return response.text
                     return "İşlem tamamlandı." if used_any_tool else "Anlayamadım, tekrar söyler misin?"
@@ -185,7 +211,7 @@ class Agent:
                 tool_results: list[tuple[ToolCall, dict[str, Any]]] = []
                 pending_prompt: str | None = None
 
-                for tc in response.tool_calls:
+                for tc in tool_calls:
                     spec = self._specs_by_encoded.get(tc.name)
                     if spec is None:
                         action_name = decode_name(tc.name)
