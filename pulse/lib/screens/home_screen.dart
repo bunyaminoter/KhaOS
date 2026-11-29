@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/connection_config.dart';
@@ -30,6 +32,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _initConfig() async {
+    if (widget.autoConnect) {
+      unawaited(_connection.toggleWatchBridge(true));
+    }
     final cfg = await _store.load();
     if (!mounted) return;
     _connection.updateLocalConfig(cfg);

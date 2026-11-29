@@ -334,12 +334,13 @@ class KhaosConnection extends ChangeNotifier {
     Uint8List wavBytes, {
     int sampleRate = 16000,
     String source = 'watch',
+    bool speakOnPc = true,
   }) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
       final uri = Uri.parse(
         'http://${_config.host.trim()}:${_config.brainPort}/ask_audio'
-        '?source=$source&speak=1&sample_rate=$sampleRate',
+        '?source=$source&speak=${speakOnPc ? 1 : 0}&sample_rate=$sampleRate',
       );
       final req = await client.postUrl(uri);
       req.headers.set('Content-Type', 'audio/wav');
@@ -389,15 +390,29 @@ class KhaosConnection extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, String>> _captureAndAskOnce({String sourceFallback = 'phone_sco'}) async {
-    final capture = await NativeBridge.recordWatchAudio();
+  Future<Map<String, String>> _captureAndAskOnce({
+    String sourceFallback = 'phone_sco',
+    bool keepScoOpen = false,
+    bool isConfirmation = false,
+  }) async {
+    final capture = await NativeBridge.recordWatchAudio(
+      keepScoOpen: keepScoOpen,
+      isConfirmation: isConfirmation,
+    );
     if (capture == null || capture['wav'] is! Uint8List) {
-      return {'transcript': '', 'reply': 'Saat mikrofonu başlatılamadı.', 'usedWatchMic': 'false'};
+      return {
+        'transcript': '',
+        'reply': 'Saat mikrofonu başlatılamadı.',
+        'usedWatchMic': 'false',
+        'watchWillSpeak': 'false',
+      };
     }
 
     final wav = capture['wav'] as Uint8List;
     final sr = (capture['sampleRate'] as num?)?.toInt() ?? 16000;
     final usedWatchMic = capture['usedWatchMic'] == true;
+    final ttsReady = capture['ttsReady'] == true;
+    final watchWillSpeak = usedWatchMic && ttsReady;
     final gotSpeech = capture['gotSpeech'] == true;
     final peakRms = (capture['peakRms'] as num?)?.toInt() ?? 0;
     final devName = capture['deviceName']?.toString() ?? '';
@@ -407,6 +422,7 @@ class KhaosConnection extends ChangeNotifier {
         'transcript': '',
         'reply': 'Ses algılanamadı, tekrar deneyin.',
         'usedWatchMic': usedWatchMic.toString(),
+        'watchWillSpeak': 'false',
         'deviceName': devName,
       };
     }
@@ -424,12 +440,14 @@ class KhaosConnection extends ChangeNotifier {
       wav,
       sampleRate: sr,
       source: usedWatchMic ? 'watch' : sourceFallback,
+      speakOnPc: !watchWillSpeak,
     );
     return {
       'transcript': res['transcript'] ?? '',
       'reply': res['reply'] ?? 'Tamam.',
       'needsConfirmation': res['needsConfirmation'] ?? 'false',
       'usedWatchMic': usedWatchMic.toString(),
+      'watchWillSpeak': watchWillSpeak.toString(),
       'deviceName': devName,
     };
   }
@@ -442,9 +460,10 @@ class KhaosConnection extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final first = await _captureAndAskOnce();
+      final first = await _captureAndAskOnce(keepScoOpen: true);
       final transcript = first['transcript'] ?? '';
       var finalReply = first['reply'] ?? 'Tamam.';
+      final watchWillSpeak = first['watchWillSpeak'] == 'true';
       var confirmTranscript = '';
       var confirmReply = '';
 
@@ -457,13 +476,37 @@ class KhaosConnection extends ChangeNotifier {
             volume: _status.volumeLevel,
           );
         }
-        await Future<void>.delayed(const Duration(milliseconds: 350));
-        final second = await _captureAndAskOnce();
+        if (watchWillSpeak && finalReply.isNotEmpty) {
+          await NativeBridge.speakOnWatch(
+            finalReply,
+            keepScoOpen: true,
+            playReadyBeep: true,
+          );
+        } else {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+        final second = await _captureAndAskOnce(
+          keepScoOpen: watchWillSpeak,
+          isConfirmation: true,
+        );
         confirmTranscript = second['transcript'] ?? '';
         confirmReply = second['reply'] ?? '';
         if (confirmReply.isNotEmpty) {
           finalReply = confirmReply;
         }
+        if (watchWillSpeak && finalReply.isNotEmpty) {
+          await NativeBridge.speakOnWatch(
+            finalReply,
+            keepScoOpen: false,
+            playReadyBeep: false,
+          );
+        }
+      } else if (watchWillSpeak && finalReply.isNotEmpty) {
+        await NativeBridge.speakOnWatch(
+          finalReply,
+          keepScoOpen: false,
+          playReadyBeep: false,
+        );
       }
 
       _lastWatchTranscript = confirmTranscript.isNotEmpty ? confirmTranscript : transcript;
@@ -495,6 +538,7 @@ class KhaosConnection extends ChangeNotifier {
         'deviceName': first['deviceName'] ?? '',
       };
     } finally {
+      await NativeBridge.endWatchAudioSession();
       _watchVoiceBusy = false;
       notifyListeners();
     }

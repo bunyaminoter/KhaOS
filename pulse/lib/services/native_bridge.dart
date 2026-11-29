@@ -95,13 +95,45 @@ class NativeBridge {
     }
   }
 
-  static Future<Map<String, dynamic>?> recordWatchAudio() async {
+  static Future<Map<String, dynamic>?> recordWatchAudio({
+    bool keepScoOpen = false,
+    bool isConfirmation = false,
+  }) async {
     try {
-      final raw = await _channel.invokeMapMethod<dynamic, dynamic>('recordWatchAudio');
+      final raw = await _channel.invokeMapMethod<dynamic, dynamic>('recordWatchAudio', {
+        'keepScoOpen': keepScoOpen,
+        'isConfirmation': isConfirmation,
+      });
       if (raw == null) return null;
       return Map<String, dynamic>.from(raw);
     } on MissingPluginException {
       return null;
+    }
+  }
+
+  static Future<bool> speakOnWatch(
+    String text, {
+    bool keepScoOpen = false,
+    bool playReadyBeep = false,
+  }) async {
+    try {
+      final res = await _channel.invokeMethod<bool>('speakOnWatch', {
+        'text': text,
+        'keepScoOpen': keepScoOpen,
+        'playReadyBeep': playReadyBeep,
+      });
+      return res ?? false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<bool> endWatchAudioSession() async {
+    try {
+      final res = await _channel.invokeMethod<bool>('endWatchAudioSession');
+      return res ?? false;
+    } on MissingPluginException {
+      return false;
     }
   }
 }

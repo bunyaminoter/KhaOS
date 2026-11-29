@@ -247,13 +247,14 @@ class BrainHttpBridge:
                     self._state.record_error("agent", reply)
                 else:
                     self._state.add_event("bot", reply)
-                pending_prompt = getattr(self._agent, "pending_prompt", None)
-                self._state.set_phase(
-                    "speaking",
-                    detail="Yanıt seslendiriliyor...",
-                    reply_text=reply,
-                    pending=pending_prompt,
-                )
+                if speak and reply and self._tts is not None:
+                    pending_prompt = getattr(self._agent, "pending_prompt", None)
+                    self._state.set_phase(
+                        "speaking",
+                        detail="Yanıt seslendiriliyor...",
+                        reply_text=reply,
+                        pending=pending_prompt,
+                    )
 
             if speak and reply and self._tts is not None:
                 if self._state is not None:
