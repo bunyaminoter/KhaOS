@@ -237,12 +237,18 @@ class _AssistantTabState extends State<AssistantTab> with WidgetsBindingObserver
                           icon: const Icon(Icons.volume_up, size: 16),
                           label: const Text('Ses Testi'),
                         )
-                      else if (hasBondedOnly)
+                      else if (hasBondedOnly) ...[
                         OutlinedButton.icon(
                           onPressed: () => NativeBridge.openBluetoothSettings(),
                           icon: const Icon(Icons.bluetooth, size: 16),
                           label: const Text('Bluetooth'),
                         ),
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _testWatchSpeaker,
+                          icon: const Icon(Icons.volume_up, size: 16),
+                          label: const Text('Ses Testi'),
+                        ),
+                      ],
                       FilledButton.tonalIcon(
                         onPressed: _busy ? null : _startWatchVoice,
                         icon: const Icon(Icons.mic, size: 18),

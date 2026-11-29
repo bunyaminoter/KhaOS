@@ -87,6 +87,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         initWatchTts()
+        KhaosCallService.registerAccount(this)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_NAME)
         bridgeChannel = channel
 
@@ -471,11 +472,14 @@ class MainActivity : FlutterActivity() {
             mainHandler.removeCallbacks(scoWatchdog)
             mainHandler.postDelayed(scoWatchdog, 30_000L)
 
-            val alreadyLatched = scoActive && if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                audioMgr.communicationDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-            } else {
-                scoLegacyStarted
-            }
+            val alreadyLatched = scoActive && (
+                (KhaosCallService.activeConnection != null && KhaosCallService.bluetoothRouteActive) ||
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        audioMgr.communicationDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                    } else {
+                        scoLegacyStarted
+                    }
+                )
             if (alreadyLatched) {
                 Log.i(TAG, "ensureWatchSco alreadyLatched=true device=$scoDeviceName")
                 return ScoState(
@@ -495,23 +499,53 @@ class MainActivity : FlutterActivity() {
             }
             PulseMediaService.pauseKeepAliveAudio()
 
-            val targetDev = findBluetoothScoDevice(audioMgr)
-            val scoInputHint = findBluetoothScoInput(audioMgr)
-            val commScoCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            var targetDev = findBluetoothScoDevice(audioMgr)
+            var scoInputHint = findBluetoothScoInput(audioMgr)
+            var commScoCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 audioMgr.availableCommunicationDevices.count {
                     it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
                 }
             } else {
                 0
             }
-            val hasRealSco = (commScoCount > 0) || (scoInputHint != null)
+            var hasRealSco = (commScoCount > 0) || (scoInputHint != null) || KhaosCallService.bluetoothRouteActive
             Log.i(
                 TAG,
                 "ensureWatchSco target=${targetDev?.productName} commScoCount=$commScoCount " +
                     "scoInputHint=${scoInputHint?.productName} hasRealSco=$hasRealSco"
             )
 
+            if (!hasRealSco && findBondedWatchName().isNotEmpty()) {
+                Log.i(TAG, "ensureWatchSco no active SCO yet, trying KhaosCallService VoIP session")
+                val started = KhaosCallService.startCallSession(this)
+                if (started) {
+                    val waitDeadline = System.currentTimeMillis() + 1800L
+                    while (System.currentTimeMillis() < waitDeadline) {
+                        targetDev = findBluetoothScoDevice(audioMgr)
+                        scoInputHint = findBluetoothScoInput(audioMgr)
+                        commScoCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            audioMgr.availableCommunicationDevices.count {
+                                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                            }
+                        } else {
+                            0
+                        }
+                        if (commScoCount > 0 || scoInputHint != null || KhaosCallService.bluetoothRouteActive) {
+                            break
+                        }
+                        Thread.sleep(150)
+                    }
+                    hasRealSco = (commScoCount > 0) || (scoInputHint != null) || KhaosCallService.bluetoothRouteActive
+                    Log.i(
+                        TAG,
+                        "ensureWatchSco after KhaosCallService target=${targetDev?.productName} " +
+                            "commScoCount=$commScoCount btRoute=${KhaosCallService.bluetoothRouteActive} hasRealSco=$hasRealSco"
+                    )
+                }
+            }
+
             if (!hasRealSco) {
+                KhaosCallService.endCallSession()
                 try {
                     audioMgr.mode = AudioManager.MODE_NORMAL
                 } catch (_: Exception) {
@@ -521,42 +555,51 @@ class MainActivity : FlutterActivity() {
 
             var usedWatchMic = false
             try {
-                audioMgr.mode = AudioManager.MODE_IN_COMMUNICATION
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    if (targetDev != null && audioMgr.setCommunicationDevice(targetDev)) {
-                        scoCommSet = true
-                        val deadline = System.currentTimeMillis() + 2000L
-                        while (System.currentTimeMillis() < deadline) {
-                            val active = audioMgr.communicationDevice
-                            if (active?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
-                                usedWatchMic = true
-                                break
-                            }
-                            Thread.sleep(40)
-                        }
-                        if (usedWatchMic) {
-                            Thread.sleep(250L)
-                        }
-                    }
-                    Log.i(
-                        TAG,
-                        "ensureWatchSco settled active=${audioMgr.communicationDevice?.type} " +
-                            "name=${audioMgr.communicationDevice?.productName} usedWatch=$usedWatchMic"
-                    )
-                } else if (targetDev != null) {
-                    @Suppress("DEPRECATION")
-                    audioMgr.startBluetoothSco()
-                    @Suppress("DEPRECATION")
-                    audioMgr.isBluetoothScoOn = true
-                    scoLegacyStarted = true
+                if (KhaosCallService.activeConnection != null && KhaosCallService.bluetoothRouteActive) {
+                    // Let Telecom own Bluetooth SCO route without fighting setCommunicationDevice
+                    Thread.sleep(250L)
                     usedWatchMic = true
-                    Thread.sleep(650)
+                    Log.i(TAG, "ensureWatchSco settled via Telecom bluetoothRouteActive=true")
+                } else {
+                    audioMgr.mode = AudioManager.MODE_IN_COMMUNICATION
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        if (targetDev != null && audioMgr.setCommunicationDevice(targetDev)) {
+                            scoCommSet = true
+                            val deadline = System.currentTimeMillis() + 2000L
+                            while (System.currentTimeMillis() < deadline) {
+                                val active = audioMgr.communicationDevice
+                                if (active?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                                    usedWatchMic = true
+                                    break
+                                }
+                                Thread.sleep(40)
+                            }
+                            if (usedWatchMic) {
+                                Thread.sleep(250L)
+                            }
+                        }
+                        Log.i(
+                            TAG,
+                            "ensureWatchSco settled active=${audioMgr.communicationDevice?.type} " +
+                                "name=${audioMgr.communicationDevice?.productName} usedWatch=$usedWatchMic"
+                        )
+                    } else if (targetDev != null) {
+                        @Suppress("DEPRECATION")
+                        audioMgr.startBluetoothSco()
+                        @Suppress("DEPRECATION")
+                        audioMgr.isBluetoothScoOn = true
+                        scoLegacyStarted = true
+                        usedWatchMic = true
+                        Thread.sleep(650)
+                    }
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "ensureWatchSco error: ${e.message}")
             }
 
-            val devName = targetDev?.productName?.toString() ?: ""
+            val devName = targetDev?.productName?.toString()
+                ?: KhaosCallService.activeBtName.takeIf { it.isNotEmpty() }
+                ?: ""
             if (usedWatchMic) {
                 scoActive = true
                 scoDeviceName = devName
@@ -574,6 +617,7 @@ class MainActivity : FlutterActivity() {
             mainHandler.removeCallbacks(scoWatchdog)
             val audioMgr = getSystemService(AUDIO_SERVICE) as AudioManager
             Log.i(TAG, "releaseWatchSco scoActive=$scoActive scoCommSet=$scoCommSet scoLegacy=$scoLegacyStarted")
+            KhaosCallService.endCallSession()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && scoCommSet) {
                 try {
                     audioMgr.clearCommunicationDevice()
