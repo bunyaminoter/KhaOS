@@ -57,6 +57,7 @@ def main(argv: list[str] | None = None) -> None:
         host=settings.host,
         port=settings.ws_port,
         log_level=settings.log_level.lower(),
+        access_log=False,
     )
     server = uvicorn.Server(config)
     server.run()

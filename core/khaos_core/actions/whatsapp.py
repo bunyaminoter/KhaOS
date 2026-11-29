@@ -108,9 +108,9 @@ class SendWhatsAppParams(ActionParams):
     text: str = Field(min_length=1, max_length=2000, description="Message text to send.")
     confirm: bool = Field(default=False, description="Must be true to send the WhatsApp message.")
     auto_send_delay_s: float = Field(
-        default=2.0,
+        default=2.5,
         ge=0.0,
-        le=10.0,
+        le=15.0,
         description="Seconds to wait for WhatsApp Desktop before pressing Enter.",
     )
     allow_search_fallback: bool = Field(
@@ -229,6 +229,54 @@ def _send_via_whatsapp_search(
     return {"sent": True, "contact": contact_name, "method": "whatsapp_search"}
 
 
+def _is_whatsapp_open(ctx: ActionContext) -> bool:
+    try:
+        windows = ctx.system.list_windows()
+    except Exception:
+        return False
+    return any(
+        "whatsapp" in str(w.get("title", "")).lower()
+        or "whatsapp" in str(w.get("process", "")).lower()
+        for w in windows
+    )
+
+
+def _wait_and_focus_whatsapp(ctx: ActionContext, timeout_s: float) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            ctx.system.focus_window("whatsapp")
+            return True
+        except ValueError:
+            time.sleep(0.25)
+    try:
+        ctx.system.focus_window("whatsapp")
+        return True
+    except ValueError:
+        return False
+
+
+def _send_via_uri(
+    ctx: ActionContext,
+    phone_digits: str,
+    text: str,
+    auto_send_delay_s: float,
+) -> dict[str, Any]:
+    was_open = _is_whatsapp_open(ctx) if auto_send_delay_s > 0 else False
+    res = ctx.system.open_whatsapp_chat(phone_digits, text)
+    if auto_send_delay_s > 0:
+        _wait_and_focus_whatsapp(ctx, timeout_s=2.0 if was_open else 6.0)
+        settle_s = max(auto_send_delay_s, 2.2 if was_open else 4.0)
+        time.sleep(settle_s)
+        try:
+            ctx.system.focus_window("whatsapp")
+        except ValueError:
+            pass
+        time.sleep(0.15)
+    ctx.input.press("enter")
+    return res
+
+
 @action(
     "whatsapp.send_message",
     "Send a WhatsApp message using saved contacts first, or fallback to WhatsApp Desktop search.",
@@ -240,18 +288,12 @@ def whatsapp_send_message(ctx: ActionContext, params: SendWhatsAppParams) -> dic
     if match is not None:
         matched_name, saved_phone = match
         phone_digits = normalize_phone(saved_phone)
-        res = ctx.system.open_whatsapp_chat(phone_digits, params.text)
-        if params.auto_send_delay_s > 0:
-            time.sleep(params.auto_send_delay_s)
-        ctx.input.press("enter")
+        res = _send_via_uri(ctx, phone_digits, params.text, params.auto_send_delay_s)
         return {"sent": True, "contact": params.contact, "matched_contact": matched_name, **res}
 
     if any(ch.isdigit() for ch in params.contact):
         phone_digits = normalize_phone(params.contact)
-        res = ctx.system.open_whatsapp_chat(phone_digits, params.text)
-        if params.auto_send_delay_s > 0:
-            time.sleep(params.auto_send_delay_s)
-        ctx.input.press("enter")
+        res = _send_via_uri(ctx, phone_digits, params.text, params.auto_send_delay_s)
         return {"sent": True, "contact": params.contact, **res}
 
     if params.allow_search_fallback:
