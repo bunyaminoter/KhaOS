@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 CONFIRM_PROMPT = "Evet, onaylıyorum, onayla, tamam, olur, hayır, iptal, vazgeç."
 CONFIRM_HOTWORDS = "evet onaylıyorum onayla tamam olur hayır iptal vazgeç"
+WAKE_HOTWORDS = "Hey KhaOS"
 
 _HALLUCINATIONS = frozenset(
     {
@@ -45,6 +46,21 @@ def is_hallucination(text: str) -> bool:
         return True
     compact = normalized.replace(" ", "")
     return compact in {"altyazımk", "mk"}
+
+
+def _is_low_confidence_segment(seg: Any) -> bool:
+    """Return True if Whisper segment confidence indicates ambient-noise hallucination."""
+    no_speech_prob = getattr(seg, "no_speech_prob", None)
+    avg_logprob = getattr(seg, "avg_logprob", None)
+    compression_ratio = getattr(seg, "compression_ratio", None)
+    if no_speech_prob is not None and avg_logprob is not None:
+        if no_speech_prob > 0.70 and avg_logprob < -0.95:
+            return True
+    if avg_logprob is not None and avg_logprob < -1.35:
+        return True
+    if compression_ratio is not None and compression_ratio > 2.4:
+        return True
+    return False
 
 
 class WhisperSTT:
@@ -116,7 +132,22 @@ class WhisperSTT:
             if hotwords:
                 kwargs["hotwords"] = hotwords
             segments, _ = self._model.transcribe(audio_f32, **kwargs)
-            text = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
+            kept_texts: list[str] = []
+            for seg in segments:
+                seg_text = seg.text.strip()
+                if not seg_text:
+                    continue
+                if _is_low_confidence_segment(seg):
+                    logger.info(
+                        "Filtered low-confidence Whisper segment: %r (no_speech_prob=%s, avg_logprob=%s, compression_ratio=%s)",
+                        seg_text,
+                        getattr(seg, "no_speech_prob", None),
+                        getattr(seg, "avg_logprob", None),
+                        getattr(seg, "compression_ratio", None),
+                    )
+                    continue
+                kept_texts.append(seg_text)
+            text = " ".join(kept_texts).strip()
             if text and is_hallucination(text):
                 logger.info("Filtered Whisper hallucination: %r", text)
                 return ""

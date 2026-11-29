@@ -8,7 +8,7 @@ import time
 import numpy as np
 import pytest
 
-from khaos_brain.audio.stt import CONFIRM_HOTWORDS, CONFIRM_PROMPT
+from khaos_brain.audio.stt import CONFIRM_HOTWORDS, CONFIRM_PROMPT, WAKE_HOTWORDS
 from khaos_brain.config import BrainSettings
 from khaos_brain.voice_loop import run_voice
 
@@ -97,7 +97,7 @@ async def test_voice_loop_wait_for_command_plays_beep_and_runs_command() -> None
 
     assert len(beeps) == 1
     assert stt.prompts == [
-        "Hey KhaOS.",
+        None,
         settings.stt_command_prompt,
     ]
     assert agent.calls == ["ses seviyesi kaç?"]
@@ -280,9 +280,31 @@ async def test_voice_loop_actively_listens_for_confirmation_after_prompt() -> No
         )
 
     assert stt.calls == [
-        ("Hey KhaOS.", None),
+        (None, WAKE_HOTWORDS),
         (settings.stt_command_prompt, None),
         (CONFIRM_PROMPT, CONFIRM_HOTWORDS),
     ]
     assert agent.calls == ["Abime merhaba yaz", "Onaylıyorum."]
     assert tts.spoken[-1] == "Mesaj gönderildi."
+
+
+async def test_voice_loop_ignores_low_ambient_noise_without_calling_stt() -> None:
+    frames = _silence(3) + _sine_frames(8, amp=350) + _silence(8)
+    stt = _FakeSTT(["Hey KhaOS."])
+    agent = _FakeAgent()
+    tts = _FakeTTS()
+    settings = BrainSettings(wake_mode="whisper", wake_silence_ms=500, silence_ms=800)
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_voice(
+            agent,  # type: ignore[arg-type]
+            settings,
+            use_wake=True,
+            use_ptt=False,
+            tts=tts,
+            mic_factory=lambda: _FakeMic(frames),
+            stt_override=stt,
+        )
+
+    assert stt.prompts == []
+    assert agent.calls == []

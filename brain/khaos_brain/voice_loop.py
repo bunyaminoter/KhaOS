@@ -15,7 +15,7 @@ import numpy as np
 
 from khaos_brain.agent import Agent
 from khaos_brain.audio.mic import MicStream
-from khaos_brain.audio.stt import CONFIRM_HOTWORDS, CONFIRM_PROMPT, WhisperSTT
+from khaos_brain.audio.stt import CONFIRM_HOTWORDS, CONFIRM_PROMPT, WAKE_HOTWORDS, WhisperSTT
 from khaos_brain.audio.tts import NullTTS, TTSBackend, WakeAckSpeaker
 from khaos_brain.audio.vad import EndpointDetector
 from khaos_brain.audio.wakeword import WakeWordDetector, match_wake_phrase
@@ -259,7 +259,6 @@ async def run_voice(
     pending_asked_at = 0.0
     last_level_ts = 0.0
     cmd_prompt = settings.stt_command_prompt or None
-    wake_prompt = "Hey KhaOS."
 
     try:
         async with make_mic() as mic:
@@ -358,10 +357,10 @@ async def run_voice(
                     if (now - last_level_ts) >= 0.06:
                         last_level_ts = now
                         state.set_audio_level(min(1.0, rms / 2200.0))
-                threshold = min(max(noise_rms * 2.2, 260.0), 700.0)
+                threshold = min(max(noise_rms * 2.5, 300.0), 750.0)
                 if rms < threshold:
                     pre_roll.append(frame)
-                    noise_rms = 0.95 * noise_rms + 0.05 * min(rms, 250.0)
+                    noise_rms = 0.95 * noise_rms + 0.05 * min(rms, 300.0)
                     continue
 
                 seed = [*pre_roll, frame]
@@ -392,7 +391,12 @@ async def run_voice(
                         hotwords=CONFIRM_HOTWORDS,
                     )
                 else:
-                    text = await _transcribe_audio(stt, audio, initial_prompt=wake_prompt)
+                    text = await _transcribe_audio(
+                        stt,
+                        audio,
+                        initial_prompt=None,
+                        hotwords=WAKE_HOTWORDS,
+                    )
                 if not text:
                     continue
 
