@@ -11,6 +11,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.MediaDescription
 import android.media.MediaMetadata
 import android.media.VolumeProvider
 import android.media.session.MediaSession
@@ -22,8 +23,10 @@ class PulseMediaService : Service() {
 
     private var mediaSession: MediaSession? = null
     private var volumeProvider: VolumeProvider? = null
-    private var currentTitle: String = "KhaOS PC Medya"
-    private var currentArtist: String = "Huawei Watch Fit 2 Köprüsü"
+    private var keepAliveTrack: AudioTrack? = null
+    private val audioTrackLock = Any()
+    private var currentTitle: String = "KhaOS PC Hazır"
+    private var currentArtist: String = "2× ⏮ Sesli Komut"
     private var currentPlaying: Boolean = true
     private var currentVolume: Int = 50
 
@@ -58,6 +61,14 @@ class PulseMediaService : Service() {
             val inst = activeInstance ?: return
             inst.applyMetadata(title, artist, inst.currentPlaying, inst.currentVolume)
         }
+
+        fun pauseKeepAliveAudio() {
+            activeInstance?.stopKeepAliveAudio()
+        }
+
+        fun resumeKeepAliveAudio() {
+            activeInstance?.startKeepAliveAudio()
+        }
     }
 
     private var lastPrevTapMs: Long = 0L
@@ -68,53 +79,66 @@ class PulseMediaService : Service() {
         isRunning = true
         createNotificationChannel()
         initMediaSession()
-        primeMediaPlaybackStack()
+        startKeepAliveAudio()
         startForegroundWithNotification()
     }
 
-    private fun primeMediaPlaybackStack() {
+    private fun startKeepAliveAudio() {
         Thread {
-            var track: AudioTrack? = null
-            try {
-                val sampleRate = 16000
-                val samples = ShortArray(3200) // 200ms silent PCM
-                val minBytes = AudioTrack.getMinBufferSize(
-                    sampleRate,
-                    AudioFormat.CHANNEL_OUT_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                ).coerceAtLeast(samples.size * 2)
-                track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .setBufferSizeInBytes(minBytes)
-                    .build()
-                track.write(samples, 0, samples.size)
-                track.play()
-                Thread.sleep(220)
-            } catch (_: Exception) {
-            } finally {
+            synchronized(audioTrackLock) {
+                if (!isRunning || keepAliveTrack != null) return@Thread
                 try {
-                    track?.stop()
-                } catch (_: Exception) {
-                }
-                try {
-                    track?.release()
+                    val sampleRate = 8000
+                    val samples = ShortArray(8000) // 1s looping silence
+                    val bytesLen = samples.size * 2
+                    val minBytes = AudioTrack.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    ).coerceAtLeast(bytesLen)
+                    val track = AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build()
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build()
+                        )
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .setBufferSizeInBytes(maxOf(minBytes, bytesLen))
+                        .build()
+                    track.write(samples, 0, samples.size)
+                    track.setLoopPoints(0, samples.size, -1)
+                    track.setVolume(0f)
+                    track.play()
+                    keepAliveTrack = track
                 } catch (_: Exception) {
                 }
             }
         }.start()
+    }
+
+    private fun stopKeepAliveAudio() {
+        synchronized(audioTrackLock) {
+            val track = keepAliveTrack ?: return
+            keepAliveTrack = null
+            try {
+                track.pause()
+                track.flush()
+                track.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                track.release()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -133,6 +157,7 @@ class PulseMediaService : Service() {
         if (activeInstance === this) {
             activeInstance = null
         }
+        stopKeepAliveAudio()
         mediaSession?.isActive = false
         mediaSession?.release()
         mediaSession = null
@@ -177,12 +202,18 @@ class PulseMediaService : Service() {
 
             override fun onSkipToPrevious() {
                 val now = System.currentTimeMillis()
-                if (watchVoiceTriggerEnabled && (now - lastPrevTapMs) <= 1800L) {
+                if (watchVoiceTriggerEnabled && (now - lastPrevTapMs) <= 2200L) {
                     lastPrevTapMs = 0L
+                    currentPlaying = true
+                    applyMetadata("⌚ Dinliyor...", "Saate konuşun", true, currentVolume)
                     onCommand?.invoke("watch.voice_trigger", emptyMap())
                 } else {
                     lastPrevTapMs = now
-                    onCommand?.invoke("media.previous", emptyMap())
+                    if (currentTitle == "KhaOS PC Hazır") {
+                        applyMetadata("KhaOS PC Hazır", "⌚ 1 kez daha ⏮ bas → Dinle", true, currentVolume)
+                    } else {
+                        onCommand?.invoke("media.previous", emptyMap())
+                    }
                 }
             }
 
@@ -216,9 +247,27 @@ class PulseMediaService : Service() {
         volumeProvider = provider
         session.setPlaybackToRemote(provider)
         session.setSessionActivity(createContentPendingIntent())
+        session.setQueue(buildVirtualQueue())
+        session.setQueueTitle("KhaOS PC")
         session.isActive = true
         mediaSession = session
         refreshSessionState()
+    }
+
+    private fun buildVirtualQueue(): List<MediaSession.QueueItem> {
+        fun item(id: Long, title: String, subtitle: String): MediaSession.QueueItem {
+            val desc = MediaDescription.Builder()
+                .setMediaId("khaos-$id")
+                .setTitle(title)
+                .setSubtitle(subtitle)
+                .build()
+            return MediaSession.QueueItem(desc, id)
+        }
+        return listOf(
+            item(0L, "Önceki / 2× Sesli Komut", "KhaOS PC"),
+            item(1L, "KhaOS PC", "Aktif Medya Köprüsü"),
+            item(2L, "Sonraki", "KhaOS PC"),
+        )
     }
 
     private fun createContentPendingIntent(): PendingIntent {
@@ -268,6 +317,7 @@ class PulseMediaService : Service() {
 
         val playbackState = PlaybackState.Builder()
             .setActions(actions)
+            .setActiveQueueItemId(1L)
             .setState(stateCode, 0L, 1.0f)
             .build()
         session.setPlaybackState(playbackState)

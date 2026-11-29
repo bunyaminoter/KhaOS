@@ -288,6 +288,7 @@ class MainActivity : FlutterActivity() {
             var scoLegacyStarted = false
 
             try {
+                PulseMediaService.pauseKeepAliveAudio()
                 PulseMediaService.updateStatusBanner("⌚ Dinliyor...", "Saate konuşun")
                 audioMgr.mode = AudioManager.MODE_IN_COMMUNICATION
 
@@ -461,6 +462,7 @@ class MainActivity : FlutterActivity() {
                     audioMgr.mode = prevMode
                 } catch (_: Exception) {
                 }
+                PulseMediaService.resumeKeepAliveAudio()
                 isRecordingWatchAudio = false
             }
         }.start()
