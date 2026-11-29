@@ -60,7 +60,7 @@ class BrainSettings(BaseModel):
     gemini_model: str = "gemini-2.5-flash"
     gemini_api_key: str | None = None
     max_tool_rounds: int = 5
-    history_turns: int = 8
+    history_turns: int = 0
     llm_timeout_s: float = 120.0
     stt_model: str = "large-v3-turbo"
     stt_device: str = "cuda"

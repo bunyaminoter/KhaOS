@@ -522,3 +522,60 @@ async def test_agent_ignores_tts_prompt_echo_and_keeps_pending_confirmation(samp
     assert core.calls == [
         ("whatsapp.send_message", {"contact": "abim", "text": "merhaba", "confirm": True})
     ]
+
+
+async def test_agent_clears_history_between_commands_by_default(sample_schemas) -> None:
+    core = FakeCoreBridge(sample_schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(tool_calls=[ToolCall(id="1", name="volume__get", arguments={})]),
+            LLMResponse(text="Ses yüzde 50."),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings())  # Default BrainSettings has history_turns=0
+    await agent.start()
+
+    reply = await agent.handle("Ses kaç?")
+    assert reply == "Ses yüzde 50."
+    assert provider.conversations[0].trim_calls == [0]
+
+
+async def test_agent_retries_when_llm_claims_action_without_tool_call(sample_schemas) -> None:
+    schemas = [
+        *sample_schemas,
+        {
+            "name": "web.youtube_play",
+            "description": "Play YouTube video.",
+            "dangerous": False,
+            "params_schema": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        },
+    ]
+    core = FakeCoreBridge(schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(text="Başlarım senin şarkısını YouTube'da açılıyor.", tool_calls=[]),
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="1",
+                        name="web__youtube_play",
+                        arguments={"query": "inadım olmadan"},
+                    )
+                ]
+            ),
+            LLMResponse(text="Müzik açıldı."),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    reply = await agent.handle("YouTube'da inadım olmadan şarkısını aç.")
+    assert reply == "Müzik açıldı."
+    assert core.calls == [("web.youtube_play", {"query": "inadım olmadan"})]
+    assert provider.recorded_users[-1] == (
+        "Hiçbir araç çağırmadın. İşlem yaptığını uydurma; şimdi ilgili aracı tool call olarak çağır."
+    )

@@ -94,6 +94,9 @@ async def test_ollama_trim_preserves_tool_pairs(sample_schemas) -> None:
     assert [m["role"] for m in conv._messages] == ["system", "user", "assistant"]
     assert conv._messages[1]["content"] == "u2"
 
+    conv.trim(0)
+    assert [m["role"] for m in conv._messages] == ["system"]
+
 
 async def test_ollama_errors(sample_schemas) -> None:
     def not_found(request: httpx.Request) -> httpx.Response:

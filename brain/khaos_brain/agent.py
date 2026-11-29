@@ -123,6 +123,43 @@ def _is_hallucinated_youtube_url(url: str, user_text: str) -> bool:
     return True
 
 
+_ACTION_REQUEST_HINTS = (
+    "aç",
+    "çal",
+    "oynat",
+    "durdur",
+    "durdu",
+    "kapat",
+    "gönder",
+    "ayarla",
+    "youtube",
+    "whatsapp",
+    "spotify",
+)
+_ACTION_CLAIM_HINTS = (
+    "açılıyor",
+    "açıldı",
+    "durduruluyor",
+    "durduruyor",
+    "durduruldu",
+    "kapatılıyor",
+    "kapatıldı",
+    "gönderiliyor",
+    "gönderildi",
+    "ayarlanıyor",
+    "ayarlandı",
+    "çalıyor",
+    "oynatılıyor",
+)
+
+
+def _looks_like_unexecuted_action_claim(user_text: str, reply_text: str) -> bool:
+    """Detect when LLM pretends it ran an action in text without emitting a tool call."""
+    u = turkish_lower(user_text)
+    r = turkish_lower(reply_text)
+    return any(h in u for h in _ACTION_REQUEST_HINTS) and any(c in r for c in _ACTION_CLAIM_HINTS)
+
+
 def _resolve_spec_name(
     raw_name: str,
     specs_by_encoded: dict[str, ToolSpec],
@@ -292,25 +329,28 @@ class Agent:
             self._pending = None
             self._pending_created_at = 0.0
             if _classify_confirmation(text):
-                params = {**pending.params, "confirm": True}
-                logger.info("Executing confirmed dangerous action: %s", pending.action_name)
-                result = await self._core.call(pending.action_name, params)
-                if result.get("ok"):
-                    data = result.get("data")
-                    if pending.action_name == "whatsapp.send_message":
-                        return "Mesaj gönderildi."
-                    if pending.action_name == "window.close_active":
-                        return "Pencere kapatıldı."
-                    if pending.action_name == "apps.close":
-                        app_name = str(pending.params.get("name") or "Uygulama")
-                        if isinstance(data, dict) and data.get("closed_count") == 0:
-                            return f"{app_name} açık görünmüyor."
-                        return f"{app_name} kapatıldı."
-                    return f"{pending.label} işlemi başlatıldı."
-                err = result.get("error") or {}
-                msg = err.get("message") or "Bilinmeyen hata"
-                logger.error("Confirmed action '%s' failed: %s", pending.action_name, msg)
-                return f"İşlem başarısız oldu: {msg}"
+                try:
+                    params = {**pending.params, "confirm": True}
+                    logger.info("Executing confirmed dangerous action: %s", pending.action_name)
+                    result = await self._core.call(pending.action_name, params)
+                    if result.get("ok"):
+                        data = result.get("data")
+                        if pending.action_name == "whatsapp.send_message":
+                            return "Mesaj gönderildi."
+                        if pending.action_name == "window.close_active":
+                            return "Pencere kapatıldı."
+                        if pending.action_name == "apps.close":
+                            app_name = str(pending.params.get("name") or "Uygulama")
+                            if isinstance(data, dict) and data.get("closed_count") == 0:
+                                return f"{app_name} açık görünmüyor."
+                            return f"{app_name} kapatıldı."
+                        return f"{pending.label} işlemi başlatıldı."
+                    err = result.get("error") or {}
+                    msg = err.get("message") or "Bilinmeyen hata"
+                    logger.error("Confirmed action '%s' failed: %s", pending.action_name, msg)
+                    return f"İşlem başarısız oldu: {msg}"
+                finally:
+                    self._conversation.trim(self._settings.history_turns)
             from khaos_brain.audio.wakeword import match_wake_phrase
 
             matched, remainder = match_wake_phrase(text, self._settings.wake_phrases)
@@ -318,10 +358,12 @@ class Agent:
                 logger.info("Pending confirmation superseded by new wake command: %s", remainder)
                 text = remainder
             else:
+                self._conversation.trim(self._settings.history_turns)
                 return "İptal edildi."
 
         self._conversation.add_user(text)
         used_any_tool = False
+        nudged_tool_retry = False
         try:
             for _ in range(self._settings.max_tool_rounds):
                 response = await self._conversation.generate()
@@ -333,6 +375,21 @@ class Agent:
                         tool_calls = [recovered]
 
                 if not tool_calls:
+                    if (
+                        not used_any_tool
+                        and not nudged_tool_retry
+                        and response.text
+                        and _looks_like_unexecuted_action_claim(text, response.text)
+                    ):
+                        nudged_tool_retry = True
+                        logger.warning(
+                            "LLM claimed action execution without tool call (%r); nudging once.",
+                            response.text,
+                        )
+                        self._conversation.add_user(
+                            "Hiçbir araç çağırmadın. İşlem yaptığını uydurma; şimdi ilgili aracı tool call olarak çağır."
+                        )
+                        continue
                     if response.text:
                         cleaned = clean_spoken_reply(response.text)
                         return cleaned or "Tamamlandı."
