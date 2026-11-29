@@ -16,6 +16,9 @@ from khaos_brain.config import BrainSettings
 
 logger = logging.getLogger(__name__)
 
+CONFIRM_PROMPT = "Evet, onaylıyorum, onayla, tamam, olur, hayır, iptal, vazgeç."
+CONFIRM_HOTWORDS = "evet onaylıyorum onayla tamam olur hayır iptal vazgeç"
+
 _HALLUCINATIONS = frozenset(
     {
         "izlediğiniz için teşekkür ederim",
@@ -90,6 +93,7 @@ class WhisperSTT:
         audio_int16: np.ndarray,
         initial_prompt: str | None = None,
         vad_filter: bool = True,
+        hotwords: str | None = None,
     ) -> str:
         self.warmup()
         with self._lock:
@@ -100,6 +104,8 @@ class WhisperSTT:
             lang = (self._settings.language or "").strip().lower()
             kwargs: dict[str, Any] = {
                 "language": None if lang in {"", "auto"} else lang,
+                "task": "transcribe",
+                "temperature": 0.0,
                 "beam_size": self._settings.stt_beam_size,
                 "vad_filter": vad_filter,
                 "condition_on_previous_text": False,
@@ -107,6 +113,8 @@ class WhisperSTT:
             }
             if initial_prompt:
                 kwargs["initial_prompt"] = initial_prompt
+            if hotwords:
+                kwargs["hotwords"] = hotwords
             segments, _ = self._model.transcribe(audio_f32, **kwargs)
             text = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
             if text and is_hallucination(text):
@@ -120,6 +128,7 @@ class WhisperSTT:
         *,
         initial_prompt: str | None = None,
         vad_filter: bool = True,
+        hotwords: str | None = None,
     ) -> str:
         """Transcribe int16 16 kHz audio to text on a worker thread."""
         return await asyncio.to_thread(
@@ -127,4 +136,5 @@ class WhisperSTT:
             audio_int16,
             initial_prompt,
             vad_filter,
+            hotwords,
         )

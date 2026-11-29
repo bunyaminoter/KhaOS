@@ -14,6 +14,7 @@ import numpy as np
 from aiohttp import web
 
 from khaos_brain import __version__
+from khaos_brain.audio.stt import CONFIRM_HOTWORDS, CONFIRM_PROMPT
 from khaos_brain.state import VoiceStateTracker
 
 logger = logging.getLogger(__name__)
@@ -222,9 +223,15 @@ class BrainHttpBridge:
                 self._state.add_event("wake", msg)
                 self._state.set_phase("listening", detail="Saat sesi çözülüyor...")
 
-            transcribe_kwargs: dict[str, Any] = {"initial_prompt": self._stt_prompt}
-            if "vad_filter" in inspect.signature(self._stt.transcribe).parameters:
+            awaiting_confirm = bool(getattr(self._agent, "has_pending_confirmation", False))
+            stt_params = inspect.signature(self._stt.transcribe).parameters
+            transcribe_kwargs: dict[str, Any] = {
+                "initial_prompt": CONFIRM_PROMPT if awaiting_confirm else self._stt_prompt
+            }
+            if "vad_filter" in stt_params:
                 transcribe_kwargs["vad_filter"] = False
+            if awaiting_confirm and "hotwords" in stt_params:
+                transcribe_kwargs["hotwords"] = CONFIRM_HOTWORDS
             transcript = (
                 await self._stt.transcribe(audio, **transcribe_kwargs)
             ).strip()

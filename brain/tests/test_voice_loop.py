@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 import numpy as np
 import pytest
 
+from khaos_brain.audio.stt import CONFIRM_HOTWORDS, CONFIRM_PROMPT
 from khaos_brain.config import BrainSettings
 from khaos_brain.voice_loop import run_voice
 
@@ -177,3 +179,41 @@ async def test_voice_loop_uses_tts_ack_when_no_beep_fn() -> None:
 
     assert tts.spoken == ["Efendim?", "yanıt: ses seviyesi kaç?"]
     assert agent.calls == ["ses seviyesi kaç?"]
+
+
+async def test_voice_loop_uses_turkish_confirm_prompt_and_hotwords_when_pending() -> None:
+    class _HotwordSTT:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str | None, str | None]] = []
+
+        async def transcribe(
+            self,
+            audio_int16: np.ndarray,
+            *,
+            initial_prompt: str | None = None,
+            hotwords: str | None = None,
+        ) -> str:
+            self.calls.append((initial_prompt, hotwords))
+            return "Onaylıyorum."
+
+    frames = _silence(3) + _sine_frames(6) + _silence(8)
+    stt = _HotwordSTT()
+    agent = _FakeAgent()
+    agent.has_pending_confirmation = True
+    agent.pending_created_at = time.monotonic()  # type: ignore[attr-defined]
+    tts = _FakeTTS()
+    settings = BrainSettings(wake_mode="whisper", wake_silence_ms=500, silence_ms=800)
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_voice(
+            agent,  # type: ignore[arg-type]
+            settings,
+            use_wake=True,
+            use_ptt=False,
+            tts=tts,
+            mic_factory=lambda: _FakeMic(frames),
+            stt_override=stt,
+        )
+
+    assert stt.calls == [(CONFIRM_PROMPT, CONFIRM_HOTWORDS)]
+    assert agent.calls == ["Onaylıyorum."]

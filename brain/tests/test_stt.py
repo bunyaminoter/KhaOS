@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from khaos_brain.audio.stt import is_hallucination
+from types import SimpleNamespace
+
+import numpy as np
+
+from khaos_brain.audio.stt import CONFIRM_HOTWORDS, CONFIRM_PROMPT, WhisperSTT, is_hallucination
+from khaos_brain.config import BrainSettings
 
 
 def test_is_hallucination_filters_known_phrases() -> None:
@@ -13,3 +18,32 @@ def test_is_hallucination_filters_known_phrases() -> None:
     assert is_hallucination("Altyazı M. K.") is True
     assert is_hallucination("WhatsApp aç") is False
     assert is_hallucination("Ses seviyesi kaç?") is False
+
+
+async def test_whisper_stt_forces_turkish_temperature_zero_and_hotwords() -> None:
+    captured: list[dict] = []
+
+    class _FakeModel:
+        def transcribe(self, audio, **kwargs):
+            captured.append(dict(kwargs))
+            return [SimpleNamespace(text="Onaylıyorum.")], None
+
+    stt = WhisperSTT(BrainSettings(language="tr", stt_beam_size=3))
+    stt._model = _FakeModel()
+
+    audio = np.ones(1600, dtype=np.int16) * 500
+    text = await stt.transcribe(
+        audio,
+        initial_prompt=CONFIRM_PROMPT,
+        vad_filter=False,
+        hotwords=CONFIRM_HOTWORDS,
+    )
+
+    assert text == "Onaylıyorum."
+    assert len(captured) == 1
+    assert captured[0]["language"] == "tr"
+    assert captured[0]["task"] == "transcribe"
+    assert captured[0]["temperature"] == 0.0
+    assert captured[0]["initial_prompt"] == CONFIRM_PROMPT
+    assert captured[0]["hotwords"] == CONFIRM_HOTWORDS
+    assert captured[0]["vad_filter"] is False

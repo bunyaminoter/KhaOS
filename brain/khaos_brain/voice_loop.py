@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import logging
 import time
 from collections import deque
@@ -14,7 +15,7 @@ import numpy as np
 
 from khaos_brain.agent import Agent
 from khaos_brain.audio.mic import MicStream
-from khaos_brain.audio.stt import WhisperSTT
+from khaos_brain.audio.stt import CONFIRM_HOTWORDS, CONFIRM_PROMPT, WhisperSTT
 from khaos_brain.audio.tts import NullTTS, TTSBackend, WakeAckSpeaker
 from khaos_brain.audio.vad import EndpointDetector
 from khaos_brain.audio.wakeword import WakeWordDetector, match_wake_phrase
@@ -22,6 +23,19 @@ from khaos_brain.config import BrainSettings
 from khaos_brain.state import VoiceStateTracker
 
 logger = logging.getLogger(__name__)
+
+
+async def _transcribe_audio(
+    stt: Any,
+    audio: np.ndarray,
+    *,
+    initial_prompt: str | None = None,
+    hotwords: str | None = None,
+) -> str:
+    kwargs: dict[str, Any] = {"initial_prompt": initial_prompt}
+    if hotwords and "hotwords" in inspect.signature(stt.transcribe).parameters:
+        kwargs["hotwords"] = hotwords
+    return await stt.transcribe(audio, **kwargs)
 
 
 async def _record_utterance(
@@ -220,7 +234,15 @@ async def run_voice(
                         max_s=settings.max_record_s,
                     )
                     if got_speech:
-                        text = await stt.transcribe(audio, initial_prompt=cmd_prompt)
+                        if agent.has_pending_confirmation:
+                            text = await _transcribe_audio(
+                                stt,
+                                audio,
+                                initial_prompt=CONFIRM_PROMPT,
+                                hotwords=CONFIRM_HOTWORDS,
+                            )
+                        else:
+                            text = await _transcribe_audio(stt, audio, initial_prompt=cmd_prompt)
                         if text:
                             await _handle_and_speak(agent, active_tts, text, state=state)
                             pending_asked_at = (
@@ -260,7 +282,15 @@ async def run_voice(
                             max_s=settings.max_record_s,
                         )
                         if got_speech:
-                            text = await stt.transcribe(audio, initial_prompt=cmd_prompt)
+                            if agent.has_pending_confirmation:
+                                text = await _transcribe_audio(
+                                    stt,
+                                    audio,
+                                    initial_prompt=CONFIRM_PROMPT,
+                                    hotwords=CONFIRM_HOTWORDS,
+                                )
+                            else:
+                                text = await _transcribe_audio(stt, audio, initial_prompt=cmd_prompt)
                             if text:
                                 await _handle_and_speak(agent, active_tts, text, state=state)
                                 pending_asked_at = (
@@ -301,15 +331,27 @@ async def run_voice(
                 if not got_speech:
                     continue
 
-                text = await stt.transcribe(audio, initial_prompt=wake_prompt)
-                if not text:
-                    continue
-
                 effective_pending_ts = max(
                     pending_asked_at,
                     float(getattr(agent, "pending_created_at", 0.0) or 0.0),
                 )
-                if agent.has_pending_confirmation and (time.monotonic() - effective_pending_ts) < 20.0:
+                awaiting_confirm = (
+                    agent.has_pending_confirmation
+                    and (time.monotonic() - effective_pending_ts) < 20.0
+                )
+                if awaiting_confirm:
+                    text = await _transcribe_audio(
+                        stt,
+                        audio,
+                        initial_prompt=CONFIRM_PROMPT,
+                        hotwords=CONFIRM_HOTWORDS,
+                    )
+                else:
+                    text = await _transcribe_audio(stt, audio, initial_prompt=wake_prompt)
+                if not text:
+                    continue
+
+                if awaiting_confirm:
                     await _handle_and_speak(agent, active_tts, text, state=state)
                     pending_asked_at = time.monotonic() if agent.has_pending_confirmation else 0.0
                     mic.drain()

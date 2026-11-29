@@ -190,3 +190,62 @@ def test_decode_audio_normalizes_quiet_clip() -> None:
     # Gain capped at 8x -> peak ~8000 (much louder than 1000) and near zero mean
     assert int(np.max(np.abs(out))) >= 7000
     assert abs(float(np.mean(out))) < 50.0
+
+
+async def test_http_bridge_ask_audio_uses_confirm_prompt_and_hotwords_when_pending() -> None:
+    import io
+    import wave
+
+    import numpy as np
+
+    from khaos_brain.audio.stt import CONFIRM_HOTWORDS, CONFIRM_PROMPT
+
+    class _HotwordSTT:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str | None, str | None, bool]] = []
+
+        async def transcribe(
+            self,
+            audio_int16: np.ndarray,
+            *,
+            initial_prompt: str | None = None,
+            vad_filter: bool = True,
+            hotwords: str | None = None,
+        ) -> str:
+            self.calls.append((initial_prompt, hotwords, vad_filter))
+            return "Onaylıyorum."
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        samples = (np.sin(np.linspace(0, 20, 4000)) * 8000).astype(np.int16)
+        wf.writeframes(samples.tobytes())
+
+    agent = _FakeAgent()
+    agent.has_pending_confirmation = True
+    stt = _HotwordSTT()
+    bridge = BrainHttpBridge(
+        agent,
+        "tok-confirm",
+        host="127.0.0.1",
+        port=0,
+        stt=stt,
+        stt_prompt="Spotify",
+    )
+    assert await bridge.start() is True
+
+    base = f"http://127.0.0.1:{bridge.bound_port}"
+    try:
+        async with httpx.AsyncClient() as client:
+            res = await client.post(
+                f"{base}/ask_audio?source=watch&speak=0",
+                headers={"X-KhaOS-Token": "tok-confirm", "Content-Type": "audio/wav"},
+                content=buf.getvalue(),
+            )
+            assert res.status_code == 200
+            assert stt.calls == [(CONFIRM_PROMPT, CONFIRM_HOTWORDS, False)]
+            assert agent.received == ["Onaylıyorum."]
+    finally:
+        await bridge.stop()
