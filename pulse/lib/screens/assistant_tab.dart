@@ -60,22 +60,60 @@ class _AssistantTabState extends State<AssistantTab> with WidgetsBindingObserver
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final ok = await NativeBridge.speakOnWatch(
+      final spoken = await NativeBridge.speakOnWatch(
         'KhaOS saat sesi hazır. Onaylıyor musun?',
-        keepScoOpen: false,
+        keepScoOpen: true,
         playReadyBeep: true,
       );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ok
-                ? 'Saat hoparlöründen ses çalındı'
-                : 'Saat hoparlörüne ulaşılamadı (HFP ses bağlantısını kontrol edin)',
+      if (!spoken) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Saat hoparlörüne ulaşılamadı (HFP ses bağlantısını kontrol edin)'),
           ),
-        ),
+        );
+        return;
+      }
+
+      final cap = await NativeBridge.recordWatchAudio(
+        keepScoOpen: true,
+        isConfirmation: true,
       );
+      final gotSpeech = cap?['gotSpeech'] == true;
+      final peakRms = (cap?['peakRms'] as num?)?.toInt() ?? 0;
+      final usedWatchMic = cap?['usedWatchMic'] == true;
+
+      if (gotSpeech || peakRms >= 35) {
+        await NativeBridge.speakOnWatch(
+          'Onay alındı, saat mikrofonu ve hoparlörü çalışıyor.',
+          keepScoOpen: false,
+          playReadyBeep: false,
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              usedWatchMic
+                  ? 'Saat hoparlörü ve mikrofonu doğrulandı (RMS: $peakRms)'
+                  : 'Hoparlör çaldı, cevap mikrofonu telefon üzerinden alındı (RMS: $peakRms)',
+            ),
+          ),
+        );
+      } else {
+        await NativeBridge.speakOnWatch(
+          'Ses algılanamadı.',
+          keepScoOpen: false,
+          playReadyBeep: false,
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Saat hoparlörü çalıştı ancak mikrofon sesi algılanamadı'),
+          ),
+        );
+      }
     } finally {
+      await NativeBridge.endWatchAudioSession();
       if (mounted) {
         setState(() => _busy = false);
       }
