@@ -7,7 +7,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaMetadata
 import android.media.VolumeProvider
 import android.media.session.MediaSession
@@ -65,7 +68,53 @@ class PulseMediaService : Service() {
         isRunning = true
         createNotificationChannel()
         initMediaSession()
+        primeMediaPlaybackStack()
         startForegroundWithNotification()
+    }
+
+    private fun primeMediaPlaybackStack() {
+        Thread {
+            var track: AudioTrack? = null
+            try {
+                val sampleRate = 16000
+                val samples = ShortArray(3200) // 200ms silent PCM
+                val minBytes = AudioTrack.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(samples.size * 2)
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(minBytes)
+                    .build()
+                track.write(samples, 0, samples.size)
+                track.play()
+                Thread.sleep(220)
+            } catch (_: Exception) {
+            } finally {
+                try {
+                    track?.stop()
+                } catch (_: Exception) {
+                }
+                try {
+                    track?.release()
+                } catch (_: Exception) {
+                }
+            }
+        }.start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -166,15 +215,35 @@ class PulseMediaService : Service() {
 
         volumeProvider = provider
         session.setPlaybackToRemote(provider)
+        session.setSessionActivity(createContentPendingIntent())
         session.isActive = true
         mediaSession = session
         refreshSessionState()
     }
 
+    private fun createContentPendingIntent(): PendingIntent {
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun applyMetadata(title: String, artist: String, isPlaying: Boolean, volume: Int) {
-        currentTitle = title.ifBlank { "KhaOS PC Medya" }
-        currentArtist = artist.ifBlank { "PC Bağlı" }
-        currentPlaying = isPlaying
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank() || cleanTitle == "Medya oynatılmıyor") {
+            currentTitle = "KhaOS PC Hazır"
+            currentArtist = "2× ⏮ Sesli Komut"
+            currentPlaying = true
+        } else {
+            currentTitle = cleanTitle
+            currentArtist = artist.ifBlank { "PC Bağlı" }
+            currentPlaying = isPlaying
+        }
         currentVolume = volume.coerceIn(0, 100)
         volumeProvider?.currentVolume = currentVolume
         refreshSessionState()
@@ -206,20 +275,14 @@ class PulseMediaService : Service() {
         val metadata = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, "KhaOS PC")
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, 180_000L)
             .build()
         session.setMetadata(metadata)
     }
 
     private fun buildNotification(): Notification {
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val contentPending = PendingIntent.getActivity(
-            this,
-            0,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val contentPending = createContentPendingIntent()
 
         val style = Notification.MediaStyle()
             .setMediaSession(mediaSession?.sessionToken)

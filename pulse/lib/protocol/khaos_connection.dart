@@ -287,6 +287,15 @@ class KhaosConnection extends ChangeNotifier {
     sock.send(codec.encodeButton(button, state), addr, _udpPort);
   }
 
+  Map<String, dynamic>? _tryDecodeJsonMap(String body) {
+    try {
+      final parsed = jsonDecode(body);
+      return parsed is Map<String, dynamic> ? parsed : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   Future<String> askBrain(String text) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
@@ -300,15 +309,16 @@ class KhaosConnection extends ChangeNotifier {
 
       final resp = await req.close().timeout(const Duration(seconds: 120));
       final body = await resp.transform(utf8.decoder).join();
-      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final decoded = _tryDecodeJsonMap(body);
 
       if (resp.statusCode == 401) {
         return 'Yetkilendirme hatası: Core tokenını kontrol edin.';
       }
       if (resp.statusCode >= 400) {
-        return decoded['error']?.toString() ?? 'Brain HTTP ${resp.statusCode} hatası.';
+        return decoded?['error']?.toString() ??
+            'Brain HTTP ${resp.statusCode}: ${body.trim()}';
       }
-      return decoded['reply']?.toString() ?? 'Tamam.';
+      return decoded?['reply']?.toString() ?? 'Tamam.';
     } on SocketException {
       return "KhaOS Brain'e ulaşılamadı (${_config.brainPort} portu veya KHAOS açık mı?).";
     } on TimeoutException {
@@ -338,7 +348,7 @@ class KhaosConnection extends ChangeNotifier {
 
       final resp = await req.close().timeout(const Duration(seconds: 120));
       final body = await resp.transform(utf8.decoder).join();
-      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final decoded = _tryDecodeJsonMap(body);
 
       if (resp.statusCode == 401) {
         return {
@@ -346,15 +356,23 @@ class KhaosConnection extends ChangeNotifier {
           'reply': 'Yetkilendirme hatası: Core tokenını kontrol edin.',
         };
       }
-      if (resp.statusCode >= 400 || decoded['ok'] == false) {
+      if (resp.statusCode == 404) {
         return {
           'transcript': '',
-          'reply': decoded['error']?.toString() ?? 'Brain HTTP ${resp.statusCode} hatası.',
+          'reply':
+              "PC'deki KhaOS Brain henüz yenilenmemiş (/ask_audio yok). PC'de Kontrol Merkezinden 'Yeniden Başlat'a basın.",
+        };
+      }
+      if (resp.statusCode >= 400 || decoded?['ok'] == false) {
+        return {
+          'transcript': '',
+          'reply': decoded?['error']?.toString() ??
+              'Brain HTTP ${resp.statusCode}: ${body.trim()}',
         };
       }
       return {
-        'transcript': decoded['transcript']?.toString() ?? '',
-        'reply': decoded['reply']?.toString() ?? 'Tamam.',
+        'transcript': decoded?['transcript']?.toString() ?? '',
+        'reply': decoded?['reply']?.toString() ?? 'Tamam.',
       };
     } on SocketException {
       return {

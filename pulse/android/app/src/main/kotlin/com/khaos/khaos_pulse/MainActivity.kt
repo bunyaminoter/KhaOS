@@ -130,10 +130,14 @@ class MainActivity : FlutterActivity() {
                 "getBluetoothWatchInfo" -> {
                     val audioMgr = getSystemService(AUDIO_SERVICE) as AudioManager
                     val dev = findBluetoothScoDevice(audioMgr)
+                    val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
+                        PackageManager.PERMISSION_GRANTED
                     result.success(
                         mapOf(
                             "connected" to (dev != null),
-                            "name" to (dev?.productName?.toString() ?: "")
+                            "name" to (dev?.productName?.toString() ?: ""),
+                            "needsPermission" to needsPermission
                         )
                     )
                 }
@@ -247,11 +251,16 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun findBluetoothScoDevice(audioMgr: AudioManager): AudioDeviceInfo? {
-        val candidates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val comm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             audioMgr.availableCommunicationDevices
                 .filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
         } else {
-            audioMgr.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            emptyList()
+        }
+        val candidates = if (comm.isNotEmpty()) {
+            comm
+        } else {
+            audioMgr.getDevices(AudioManager.GET_DEVICES_ALL)
                 .filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
         }
         return candidates.firstOrNull {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../protocol/khaos_connection.dart';
@@ -23,6 +25,7 @@ class _AssistantTabState extends State<AssistantTab> {
   final List<_ChatEntry> _messages = [];
   bool _busy = false;
   bool _watchConnected = false;
+  bool _watchNeedsPermission = false;
   String _watchName = '';
 
   @override
@@ -36,6 +39,7 @@ class _AssistantTabState extends State<AssistantTab> {
     if (!mounted) return;
     setState(() {
       _watchConnected = info['connected'] == true;
+      _watchNeedsPermission = info['needsPermission'] == true;
       _watchName = info['name']?.toString() ?? '';
     });
   }
@@ -88,6 +92,7 @@ class _AssistantTabState extends State<AssistantTab> {
       if (mounted) {
         setState(() => _busy = false);
       }
+      unawaited(_refreshWatchInfo());
     }
   }
 
@@ -146,7 +151,9 @@ class _AssistantTabState extends State<AssistantTab> {
                         Text(
                           _watchConnected
                               ? 'Saatten konuş veya Medya Köprüsünde saatten 2× ⏮ bas'
-                              : 'Saat HFP mikrofonu algılanmadı (yenilemeyi deneyin)',
+                              : (_watchNeedsPermission
+                                  ? "Bluetooth izni için Saatten Konuş'a dokunun"
+                                  : 'Saat HFP mikrofonu algılanmadı (yenilemeyi deneyin)'),
                           style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.65)),
                         ),
                       ],
