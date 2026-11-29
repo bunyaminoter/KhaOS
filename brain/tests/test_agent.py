@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from khaos_brain.agent import Agent, turkish_lower
+from khaos_brain.agent import Agent, clean_spoken_reply, turkish_lower
 from khaos_brain.config import BrainSettings
 from khaos_brain.llm.base import LLMResponse, ToolCall
 from khaos_brain.llm.fake import FakeLLMProvider
@@ -242,7 +242,7 @@ async def test_agent_whatsapp_confirmation_and_empty_reply(sample_schemas) -> No
     assert core.calls == []
 
     done_msg = await agent.handle("Onay veriyorum.")
-    assert "başlatıldı" in done_msg
+    assert done_msg == "Mesaj gönderildi."
     assert core.calls == [
         ("whatsapp.send_message", {"contact": "Abim", "text": "nasılsın", "confirm": True})
     ]
@@ -375,3 +375,23 @@ async def test_agent_recovers_bare_tool_name_text_reply(sample_schemas) -> None:
     reply = await agent.handle("Çalan müziği durdur.")
     assert reply == "Müzik durduruldu."
     assert core.calls == [("media.stop", {})]
+
+
+def test_clean_spoken_reply_strips_urls_markdown_and_filler() -> None:
+    verbose = (
+        '"bana yalan söylediler" adlı şarkısı için YouTube\'daki ilk bulduğunuz video açıldı. '
+        "Videonun adresi: [YouTube'da açılan video](https://www.youtube.com/watch?v=ksQUyo8R1ms)"
+    )
+    cleaned = clean_spoken_reply(verbose)
+    assert "http" not in cleaned
+    assert "Videonun adresi" not in cleaned
+    assert "video açıldı" in cleaned
+
+    assert (
+        clean_spoken_reply("Müzik açıldı. Başka bir şey yapmak ister misiniz?")
+        == "Müzik açıldı."
+    )
+    assert (
+        clean_spoken_reply("Merhaba, nasıl yardımcı olabilirim?")
+        == "Merhaba, nasıl yardımcı olabilirim?"
+    )

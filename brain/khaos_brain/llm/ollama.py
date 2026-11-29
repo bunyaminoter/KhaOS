@@ -80,7 +80,7 @@ class OllamaConversation(Conversation):
             "messages": self._messages,
             "stream": False,
             "keep_alive": "10m",
-            "options": {"temperature": 0.2},
+            "options": {"temperature": 0.2, "num_predict": 120},
         }
         if self._tools:
             payload["tools"] = self._tools

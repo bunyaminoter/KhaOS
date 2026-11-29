@@ -15,7 +15,9 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (
     "Sen KhaOS'sun, kullanıcının Windows bilgisayarını kontrol eden sesli asistansın. "
-    "Yanıtların sesli okunacak: kısa (1-2 cümle), Türkçe veya kullanıcının dilinde, markdown veya emoji kullanma. "
+    "Yanıtların sesli okunacak: ÇOK KISA ve öz ol (en fazla 1 kısa cümle, 2-6 kelime). "
+    "Örnek: 'Müzik açıldı.', 'Durduruldu.', 'Mesaj gönderildi.', 'Ses yüzde 50.', 'Spotify açıldı.'. "
+    "ASLA link/URL, markdown, uzun açıklama veya 'Başka bir şey yapmak ister misiniz?' gibi ek sorular söyleme. "
     "Bilgisayarda işlem gerektiren her istekte araçları kullan, sonuç uydurma. "
     "Uygulama açmak için apps__open (listeyi görmek için apps__list), web siteleri için web__open_url, "
     "YouTube'da şarkı veya video çalmak/açmak için KESİNLİKLE web__youtube_play kullan; asla youtube.com/watch?v=... linki uydurup web__open_url çağırma. "
@@ -119,6 +121,48 @@ def _parse_text_tool_call(
     return ToolCall(id="text-fallback-0", name=candidate, arguments={})
 
 
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(https?://[^)]+\)", re.IGNORECASE)
+_BARE_URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+_DANGLING_LABEL_RE = re.compile(
+    r"(?:videonun\s+adresi|video\s+linki|video\s+adresi|adresi|linki|link|url)\s*:?\s*$",
+    re.IGNORECASE,
+)
+_FILLER_FRAGMENTS = (
+    "başka bir şey",
+    "yardımcı olabilir miyim",
+    "tıklayabilirsiniz",
+    "videonun adresi",
+    "video adresi",
+    "linki:",
+    "adresi:",
+)
+
+
+def clean_spoken_reply(text: str) -> str:
+    """Keep spoken TTS replies short by removing URLs, markdown, and trailing filler."""
+    cleaned = _MD_LINK_RE.sub("", text)
+    cleaned = _BARE_URL_RE.sub("", cleaned)
+    cleaned = re.sub(r"[`*_#]+", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+
+    raw_parts = re.split(r"(?<=[.!?])\s+", cleaned)
+    kept: list[str] = []
+    for part in raw_parts:
+        s = _DANGLING_LABEL_RE.sub("", part.strip()).strip()
+        if not s:
+            continue
+        low = turkish_lower(s)
+        if kept and any(frag in low for frag in _FILLER_FRAGMENTS):
+            continue
+        kept.append(s)
+
+    if not kept:
+        return cleaned.rstrip(": ")
+    if len(kept) > 1 and sum(len(p) for p in kept) > 95:
+        return kept[0]
+    return " ".join(kept).strip()
+
+
 class Agent:
     """Orchestrates user turns, LLM tool calls, Core dispatch, and confirmations."""
 
@@ -168,13 +212,15 @@ class Agent:
                 result = await self._core.call(pending.action_name, params)
                 if result.get("ok"):
                     data = result.get("data")
-                    if (
-                        pending.action_name == "apps.close"
-                        and isinstance(data, dict)
-                        and data.get("closed_count") == 0
-                    ):
+                    if pending.action_name == "whatsapp.send_message":
+                        return "Mesaj gönderildi."
+                    if pending.action_name == "window.close_active":
+                        return "Pencere kapatıldı."
+                    if pending.action_name == "apps.close":
                         app_name = str(pending.params.get("name") or "Uygulama")
-                        return f"{app_name} açık görünmüyor."
+                        if isinstance(data, dict) and data.get("closed_count") == 0:
+                            return f"{app_name} açık görünmüyor."
+                        return f"{app_name} kapatıldı."
                     return f"{pending.label} işlemi başlatıldı."
                 err = result.get("error") or {}
                 msg = err.get("message") or "Bilinmeyen hata"
@@ -203,7 +249,8 @@ class Agent:
 
                 if not tool_calls:
                     if response.text:
-                        return response.text
+                        cleaned = clean_spoken_reply(response.text)
+                        return cleaned or "Tamamlandı."
                     return "İşlem tamamlandı." if used_any_tool else "Anlayamadım, tekrar söyler misin?"
 
                 used_any_tool = True
