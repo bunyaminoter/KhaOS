@@ -52,7 +52,6 @@ def apps_open(ctx: ActionContext, params: AppOpenParams) -> dict[str, Any]:
     "apps.close",
     "Close processes matching a whitelisted application alias.",
     AppCloseParams,
-    dangerous=True,
 )
 def apps_close(ctx: ActionContext, params: AppCloseParams) -> dict[str, Any]:
     key, alias = _resolve_alias(ctx, params.name)

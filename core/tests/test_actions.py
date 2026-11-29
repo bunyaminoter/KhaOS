@@ -93,13 +93,7 @@ async def test_apps_actions(registry: ActionRegistry, fake_ctx: ActionContext) -
     assert not unknown.ok and unknown.error is not None
     assert unknown.error.code == "invalid_params"
 
-    close_no_confirm = await registry.dispatch(fake_ctx, "apps.close", {"name": "notepad"})
-    assert not close_no_confirm.ok and close_no_confirm.error is not None
-    assert close_no_confirm.error.code == "confirmation_required"
-
-    close_ok = await registry.dispatch(
-        fake_ctx, "apps.close", {"name": "notepad", "confirm": True}
-    )
+    close_ok = await registry.dispatch(fake_ctx, "apps.close", {"name": "notepad"})
     assert close_ok.ok and close_ok.data is not None
     assert close_ok.data["closed_count"] == 1
 

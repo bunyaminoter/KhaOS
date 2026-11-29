@@ -217,3 +217,72 @@ async def test_voice_loop_uses_turkish_confirm_prompt_and_hotwords_when_pending(
 
     assert stt.calls == [(CONFIRM_PROMPT, CONFIRM_HOTWORDS)]
     assert agent.calls == ["Onaylıyorum."]
+
+
+async def test_voice_loop_actively_listens_for_confirmation_after_prompt() -> None:
+    class _ActiveConfirmAgent:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+            self.has_pending_confirmation = False
+            self.pending_prompt: str | None = None
+
+        async def handle(self, text: str) -> str:
+            self.calls.append(text)
+            if text == "Abime merhaba yaz":
+                self.has_pending_confirmation = True
+                self.pending_prompt = "abim kişisine 'merhaba' WhatsApp mesajı gönderme işlemi yapılacak. Onaylıyor musun?"
+                return self.pending_prompt
+            if self.has_pending_confirmation and "onay" in text.lower():
+                self.has_pending_confirmation = False
+                self.pending_prompt = None
+                return "Mesaj gönderildi."
+            return "Tamam."
+
+    class _ConfirmSTT:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str | None, str | None]] = []
+            self._replies = ["Hey KhaOS.", "Abime merhaba yaz", "Onaylıyorum."]
+
+        async def transcribe(
+            self,
+            audio_int16: np.ndarray,
+            *,
+            initial_prompt: str | None = None,
+            hotwords: str | None = None,
+        ) -> str:
+            self.calls.append((initial_prompt, hotwords))
+            return self._replies.pop(0) if self._replies else ""
+
+    frames = (
+        _silence(3)
+        + _sine_frames(6)
+        + _silence(8)
+        + _sine_frames(6)
+        + _silence(10)
+        + _sine_frames(6)
+        + _silence(10)
+    )
+    stt = _ConfirmSTT()
+    agent = _ActiveConfirmAgent()
+    tts = _FakeTTS()
+    settings = BrainSettings(wake_mode="whisper", wake_silence_ms=500, silence_ms=650)
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_voice(
+            agent,  # type: ignore[arg-type]
+            settings,
+            use_wake=True,
+            use_ptt=False,
+            tts=tts,
+            beep_fn=lambda: None,
+            mic_factory=lambda: _FakeMic(frames),
+            stt_override=stt,
+        )
+
+    assert stt.calls == [
+        ("Hey KhaOS.", None),
+        (settings.stt_command_prompt, None),
+        (CONFIRM_PROMPT, CONFIRM_HOTWORDS),
+    ]
+    assert agent.calls == ["Abime merhaba yaz", "Onaylıyorum."]
+    assert tts.spoken[-1] == "Mesaj gönderildi."

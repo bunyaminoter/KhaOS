@@ -124,6 +124,51 @@ async def _handle_and_speak(
         )
 
 
+async def _listen_for_confirmation(
+    mic: Any,
+    stt: Any,
+    agent: Agent,
+    active_tts: TTSBackend,
+    *,
+    state: VoiceStateTracker | None = None,
+) -> float:
+    """Keep PC mic actively listening right after a confirmation prompt is spoken."""
+    attempts = 0
+    while agent.has_pending_confirmation and attempts < 2:
+        attempts += 1
+        if not isinstance(active_tts, NullTTS):
+            await asyncio.sleep(0.2)
+        mic.drain()
+        print("⚡ Onay bekleniyor (Evet / Hayır)...", flush=True)
+        if state is not None:
+            state.set_phase(
+                "confirming",
+                detail="Onay bekleniyor (Evet / Hayır)...",
+                pending=getattr(agent, "pending_prompt", None),
+            )
+        got_confirm, confirm_audio = await _record_utterance(
+            mic,
+            silence_ms=650,
+            max_s=6.0,
+            min_speech_ms=150,
+            no_speech_timeout_s=8.0,
+        )
+        if not got_confirm:
+            break
+        confirm_text = await _transcribe_audio(
+            stt,
+            confirm_audio,
+            initial_prompt=CONFIRM_PROMPT,
+            hotwords=CONFIRM_HOTWORDS,
+        )
+        if not confirm_text:
+            continue
+        await _handle_and_speak(agent, active_tts, confirm_text, state=state)
+        if not agent.has_pending_confirmation:
+            break
+    return time.monotonic() if agent.has_pending_confirmation else 0.0
+
+
 async def run_voice(
     agent: Agent,
     settings: BrainSettings,
@@ -245,8 +290,8 @@ async def run_voice(
                             text = await _transcribe_audio(stt, audio, initial_prompt=cmd_prompt)
                         if text:
                             await _handle_and_speak(agent, active_tts, text, state=state)
-                            pending_asked_at = (
-                                time.monotonic() if agent.has_pending_confirmation else 0.0
+                            pending_asked_at = await _listen_for_confirmation(
+                                mic, stt, agent, active_tts, state=state
                             )
                         elif state is not None:
                             state.set_phase("idle", detail="Dinlemede")
@@ -293,8 +338,8 @@ async def run_voice(
                                 text = await _transcribe_audio(stt, audio, initial_prompt=cmd_prompt)
                             if text:
                                 await _handle_and_speak(agent, active_tts, text, state=state)
-                                pending_asked_at = (
-                                    time.monotonic() if agent.has_pending_confirmation else 0.0
+                                pending_asked_at = await _listen_for_confirmation(
+                                    mic, stt, agent, active_tts, state=state
                                 )
                             elif state is not None:
                                 state.set_phase("idle", detail="Dinlemede")
@@ -369,6 +414,9 @@ async def run_voice(
                         state.add_event("wake", f"Wake-word + komut: {remainder}")
                         state.set_phase("wake", detail=settings.wake_ack_phrase)
                     await _handle_and_speak(agent, active_tts, remainder, echo_text=text, state=state)
+                    pending_asked_at = await _listen_for_confirmation(
+                        mic, stt, agent, active_tts, state=state
+                    )
                 else:
                     logger.info("⚡ Uyandırma algılandı (%r); '%s' denip komut dinleniyor.", text, settings.wake_ack_phrase)
                     print(f"⚡ Uyandırma algılandı ({settings.wake_ack_phrase})", flush=True)
@@ -391,6 +439,9 @@ async def run_voice(
                         cmd_text = await stt.transcribe(cmd_audio, initial_prompt=cmd_prompt)
                         if cmd_text:
                             await _handle_and_speak(agent, active_tts, cmd_text, state=state)
+                            pending_asked_at = await _listen_for_confirmation(
+                                mic, stt, agent, active_tts, state=state
+                            )
                         else:
                             logger.info("Komut algılanmadı (boş transkript), dinlemeye dönülüyor.")
                             if state is not None:

@@ -65,11 +65,7 @@ async def test_window_actions_and_confirmation(registry: ActionRegistry, fake_ct
     mini = await registry.dispatch(fake_ctx, "window.minimize_all")
     assert mini.ok and ("hotkey", (["win", "d"],)) in fake_ctx.input.calls
 
-    close_no_confirm = await registry.dispatch(fake_ctx, "window.close_active")
-    assert not close_no_confirm.ok
-    assert close_no_confirm.error and close_no_confirm.error.code == "confirmation_required"
-
-    close_ok = await registry.dispatch(fake_ctx, "window.close_active", {"confirm": True})
+    close_ok = await registry.dispatch(fake_ctx, "window.close_active")
     assert close_ok.ok and ("hotkey", (["alt", "f4"],)) in fake_ctx.input.calls
 
 

@@ -42,7 +42,8 @@ flutter build apk --debug
 - `backends/` klasörü adı değiştirilmemeli (stdlib `platform` çakışmasını önlemek için seçildi).
 - `PycawAudioBackend` yalnızca tek işçili COM thread havuzunda çalışmalıdır (`comtypes.CoInitialize`).
 - `apps.open` / `apps.close` yalnızca `config.json` içindeki `app_aliases` listesine izin verir; `shell=True` yasaktır.
-- `dangerous=True` aksiyonlar `confirm=True` olmadan çalıştırılmaz.
+- `dangerous=True` aksiyonlar `confirm=True` olmadan çalıştırılmaz (yalnızca mesaj gönderme ve güç/kapatma gibi kritik işlemler: `whatsapp.send_message`, `system.shutdown`, `system.sleep`; rutin pencere/uygulama kapatma `apps.close` ve `window.close_active` onay istemez).
+- **Saat Sesli Yanıt Kuralı (Kalıcı):** Huawei Watch Fit 2 üzerinden sesli yanıt (saat hoparlörü TTS / VoIP `ConnectionService` / HFP ses çıkışı) kullanıcı kararıyla kalıcı olarak kaldırılmıştır ve **bir daha eklenmeyecektir**. Saat üzerinden yalnızca medya kontrolleri ve mikrofon ile sesli komut gönderimi yapılır.
 - Unit testler daima `fake` backend'lerle koşmalıdır; gerçek ses/fare/güç API'lerini tetiklemeyin.
 
 ## 5. Sıradaki İş

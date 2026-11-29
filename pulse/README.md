@@ -13,8 +13,10 @@
   - PC'deki o an çalan şarkı/sanatçı bilgisi saate yansır; saatteki oynat/duraklat, ileri/geri ve ses +/- tuşları WebSocket üzerinden doğrudan PC'yi yönetir.
 - **Uzaktan Bas-Konuş & Metin Asistanı:**
   - Android konuşma tanıma (`RecognizerIntent`, `tr-TR`) veya metin girişi ile KhaOS Brain HTTP köprüsüne (`POST /ask`, port `8767`) komut gönderir; tehlikeli aksiyonlarda tek dokunuş onay/ret butonları sunar.
+  - **Saat Mikrofonu / Ses Politikası (Kalıcı):** Saat hoparlöründen sesli yanıt (TTS / VoIP ses çıkışı) kullanıcı kararıyla kalıcı olarak kaldırılmıştır ve **bir daha eklenmeyecektir**; saat üzerinden yalnızca medya kontrolleri ve saat mikrofonuyla sesli komut gönderimi desteklenir.
 - **Sistem & Bağlantı Paneli:**
   - Canlı CPU, RAM, pil durumu, izinli uygulamaları (`apps.open`) tek dokunuşla açma ve onaylı güç kontrolleri (Kilitle / Uyku / Kapat / İptal).
+
 
 ## Geliştirme ve Kurulum
 

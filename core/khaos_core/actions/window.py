@@ -45,7 +45,6 @@ def window_minimize_all(ctx: ActionContext, params: EmptyParams) -> dict[str, An
     "window.close_active",
     "Close the currently active window (Alt+F4).",
     ConfirmParams,
-    dangerous=True,
 )
 def window_close_active(ctx: ActionContext, params: ConfirmParams) -> dict[str, Any]:
     ctx.input.hotkey(["alt", "f4"])

@@ -28,7 +28,7 @@ SYSTEM_PROMPT = (
     "WhatsApp mesajı göndermek için whatsapp__send_message (rehber için whatsapp__contacts_list / whatsapp__contact_save) kullan. "
     "Müzik/video durdurmak, duraklatmak veya devam ettirmek için media__stop veya media__play_pause aracını çağır; asla araç adını düz metin olarak yazma. "
     "Uygun araç yoksa veya komut anlaşılmadıysa asla başka uygulama açma ya da sonuç uydurma; kısaca bunu yapamayacağını veya tekrar etmesini söyle. "
-    "Kullanıcı bir işlem istediğinde (ör. WhatsApp mesajı gönderme, uygulama/bilgisayar kapatma) asla kendin metinle onay isteme veya ne yapacağını anlatma; her zaman doğrudan ilgili aracı çağır, onay akışını sistem otomatik yönetir. "
+    "Kullanıcı bir işlem istediğinde (ör. WhatsApp mesajı gönderme, bilgisayarı kapatma/uykuya alma) asla kendin metinle onay isteme veya ne yapacağını anlatma; her zaman doğrudan ilgili aracı çağır, onay akışını sistem otomatik yönetir. "
     "Araçları mutlaka function/tool call olarak çağır; yanıt metnine asla JSON veya araç adı yazma."
 )
 
