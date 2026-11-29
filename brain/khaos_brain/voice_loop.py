@@ -19,6 +19,7 @@ from khaos_brain.audio.tts import NullTTS, TTSBackend, WakeAckSpeaker
 from khaos_brain.audio.vad import EndpointDetector
 from khaos_brain.audio.wakeword import WakeWordDetector, match_wake_phrase
 from khaos_brain.config import BrainSettings
+from khaos_brain.state import VoiceStateTracker
 
 logger = logging.getLogger(__name__)
 
@@ -59,12 +60,38 @@ async def _handle_and_speak(
     text: str,
     *,
     echo_text: str | None = None,
+    state: VoiceStateTracker | None = None,
 ) -> None:
-    print(f"🎤 Sen: {echo_text or text}", flush=True)
+    spoken_user = echo_text or text
+    print(f"🎤 Sen: {spoken_user}", flush=True)
+    if state is not None:
+        state.add_event("user", spoken_user)
+        state.set_phase("thinking", detail="Komut işleniyor...", user_text=spoken_user)
     reply = await agent.handle(text)
     if not isinstance(active_tts, NullTTS):
         print(f"🤖 KhaOS: {reply}", flush=True)
+    if state is not None:
+        if reply.startswith("İşlem başarısız oldu:") or reply.startswith("Yapay zekâ yanıt veremedi:"):
+            state.record_error("agent", reply)
+        else:
+            state.add_event("bot", reply)
+        pending_prompt = getattr(agent, "pending_prompt", None)
+        state.set_phase(
+            "speaking",
+            detail="Yanıt seslendiriliyor...",
+            reply_text=reply,
+            pending=pending_prompt,
+        )
     await active_tts.say(reply)
+    if state is not None:
+        pending_prompt = getattr(agent, "pending_prompt", None)
+        has_pending = bool(agent.has_pending_confirmation)
+        state.set_phase(
+            "confirming" if has_pending else "idle",
+            detail="Onay bekleniyor..." if has_pending else "Dinlemede",
+            reply_text=reply,
+            pending=pending_prompt,
+        )
 
 
 async def run_voice(
@@ -77,6 +104,7 @@ async def run_voice(
     beep_fn: Callable[[], None] | None = None,
     mic_factory: Callable[[], Any] | None = None,
     stt_override: Any = None,
+    state: VoiceStateTracker | None = None,
 ) -> None:
     """Run the continuous voice assistant loop until cancelled/interrupted."""
     active_tts: TTSBackend = tts or NullTTS()
@@ -93,11 +121,15 @@ async def run_voice(
 
     if stt_override is not None:
         stt = stt_override
+        if state is not None:
+            state.stt_device = "override"
     else:
         stt = WhisperSTT(settings)
         print("Whisper modeli hazırlanıyor...", flush=True)
         await asyncio.to_thread(stt.warmup)
         print(f"STT hazır (cihaz={stt.active_device}).", flush=True)
+        if state is not None:
+            state.stt_device = stt.active_device
 
     wake_detector: WakeWordDetector | None = None
     use_whisper_wake = use_wake and settings.wake_mode == "whisper"
@@ -143,10 +175,14 @@ async def run_voice(
             "Ne wake-word ne de push-to-talk başlatılabildi. --text modunu kullanabilirsiniz."
         )
     print(f"KhaOS Brain dinlemede [{', '.join(triggers)}]. Çıkış için Ctrl+C.", flush=True)
+    if state is not None:
+        state.set_phase("idle", detail="Hey KhaOS bekleniyor")
+        state.add_event("system", f"KhaOS Brain dinlemede [{', '.join(triggers)}]")
 
     pre_roll: deque[np.ndarray] = deque(maxlen=6)
     noise_rms = 100.0
     pending_asked_at = 0.0
+    last_level_ts = 0.0
     cmd_prompt = settings.stt_command_prompt or None
     wake_prompt = f"Hey KhaOS. {settings.stt_command_prompt}".strip()
 
@@ -156,8 +192,12 @@ async def run_voice(
                 if ptt_event.is_set():
                     ptt_event.clear()
                     pre_roll.clear()
+                    if state is not None:
+                        state.set_phase("wake", detail=settings.wake_ack_phrase)
                     await _signal_listening()
                     mic.drain()
+                    if state is not None:
+                        state.set_phase("listening", detail="Komut dinleniyor...")
                     got_speech, audio = await _record_utterance(
                         mic,
                         silence_ms=settings.silence_ms,
@@ -166,10 +206,14 @@ async def run_voice(
                     if got_speech:
                         text = await stt.transcribe(audio, initial_prompt=cmd_prompt)
                         if text:
-                            await _handle_and_speak(agent, active_tts, text)
+                            await _handle_and_speak(agent, active_tts, text, state=state)
                             pending_asked_at = (
                                 time.monotonic() if agent.has_pending_confirmation else 0.0
                             )
+                        elif state is not None:
+                            state.set_phase("idle", detail="Dinlemede")
+                    elif state is not None:
+                        state.set_phase("idle", detail="Dinlemede")
                     mic.drain()
                     ptt_event.clear()
                     continue
@@ -182,8 +226,13 @@ async def run_voice(
                 if wake_detector is not None:
                     if wake_detector.process(frame):
                         logger.info("Wake-word (openWakeWord) algılandı, komut bekleniyor.")
+                        if state is not None:
+                            state.add_event("wake", f"Uyandırma algılandı ({settings.wake_ack_phrase})")
+                            state.set_phase("wake", detail=settings.wake_ack_phrase)
                         await _signal_listening()
                         mic.drain()
+                        if state is not None:
+                            state.set_phase("listening", detail="Komut dinleniyor...")
                         got_speech, audio = await _record_utterance(
                             mic,
                             silence_ms=settings.silence_ms,
@@ -192,10 +241,14 @@ async def run_voice(
                         if got_speech:
                             text = await stt.transcribe(audio, initial_prompt=cmd_prompt)
                             if text:
-                                await _handle_and_speak(agent, active_tts, text)
+                                await _handle_and_speak(agent, active_tts, text, state=state)
                                 pending_asked_at = (
                                     time.monotonic() if agent.has_pending_confirmation else 0.0
                                 )
+                            elif state is not None:
+                                state.set_phase("idle", detail="Dinlemede")
+                        elif state is not None:
+                            state.set_phase("idle", detail="Dinlemede")
                         mic.drain()
                         ptt_event.clear()
                     continue
@@ -204,6 +257,11 @@ async def run_voice(
                     continue
 
                 rms = float(np.sqrt(np.mean(frame.astype(np.float32) ** 2))) if frame.size else 0.0
+                if state is not None:
+                    now = time.monotonic()
+                    if (now - last_level_ts) >= 0.06:
+                        last_level_ts = now
+                        state.set_audio_level(min(1.0, rms / 2200.0))
                 threshold = min(max(noise_rms * 2.2, 260.0), 700.0)
                 if rms < threshold:
                     pre_roll.append(frame)
@@ -227,7 +285,7 @@ async def run_voice(
                     continue
 
                 if agent.has_pending_confirmation and (time.monotonic() - pending_asked_at) < 15.0:
-                    await _handle_and_speak(agent, active_tts, text)
+                    await _handle_and_speak(agent, active_tts, text, state=state)
                     pending_asked_at = time.monotonic() if agent.has_pending_confirmation else 0.0
                     mic.drain()
                     ptt_event.clear()
@@ -240,13 +298,21 @@ async def run_voice(
 
                 if remainder:
                     logger.info("Wake-word + tek nefeste komut: %r", remainder)
-                    await _handle_and_speak(agent, active_tts, remainder, echo_text=text)
+                    if state is not None:
+                        state.add_event("wake", f"Wake-word + komut: {remainder}")
+                        state.set_phase("wake", detail=settings.wake_ack_phrase)
+                    await _handle_and_speak(agent, active_tts, remainder, echo_text=text, state=state)
                 else:
                     logger.info("⚡ Uyandırma algılandı (%r); '%s' denip komut dinleniyor.", text, settings.wake_ack_phrase)
                     print(f"⚡ Uyandırma algılandı ({settings.wake_ack_phrase})", flush=True)
+                    if state is not None:
+                        state.add_event("wake", f"Uyandırma algılandı ({settings.wake_ack_phrase})")
+                        state.set_phase("wake", detail=settings.wake_ack_phrase)
                     await _signal_listening()
                     mic.drain()
                     print("⚡ Komut dinleniyor...", flush=True)
+                    if state is not None:
+                        state.set_phase("listening", detail="Komut dinleniyor...")
                     got_cmd, cmd_audio = await _record_utterance(
                         mic,
                         silence_ms=settings.silence_ms,
@@ -257,11 +323,15 @@ async def run_voice(
                     if got_cmd:
                         cmd_text = await stt.transcribe(cmd_audio, initial_prompt=cmd_prompt)
                         if cmd_text:
-                            await _handle_and_speak(agent, active_tts, cmd_text)
+                            await _handle_and_speak(agent, active_tts, cmd_text, state=state)
                         else:
                             logger.info("Komut algılanmadı (boş transkript), dinlemeye dönülüyor.")
+                            if state is not None:
+                                state.set_phase("idle", detail="Dinlemede")
                     else:
                         logger.info("Komut algılanmadı (sessizlik), dinlemeye dönülüyor.")
+                        if state is not None:
+                            state.set_phase("idle", detail="Dinlemede")
 
                 pending_asked_at = time.monotonic() if agent.has_pending_confirmation else 0.0
                 mic.drain()

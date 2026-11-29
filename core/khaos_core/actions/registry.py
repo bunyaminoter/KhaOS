@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -11,6 +12,8 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from khaos_core.actions.context import ActionContext
+
+logger = logging.getLogger(__name__)
 
 
 class ActionParams(BaseModel):
@@ -174,11 +177,13 @@ class ActionRegistry:
             else:
                 data = await asyncio.to_thread(act.fn, ctx, validated)
         except ValueError as exc:
+            logger.warning("Action '%s' invalid params: %s", name, exc)
             return ActionResult(
                 ok=False,
                 error=ActionError(code="invalid_params", message=str(exc)),
             )
         except Exception as exc:
+            logger.error("Action '%s' failed: %s", name, exc, exc_info=True)
             return ActionResult(
                 ok=False,
                 error=ActionError(code="action_failed", message=str(exc)),

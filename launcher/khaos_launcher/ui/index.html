@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="khaos-ui-token" content="__KHAOS_UI_TOKEN__" />
+  <title>KhaOS Control Center</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <canvas id="bg-contours" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <!-- Top Control Bar -->
+    <header class="topbar">
+      <div class="brand-area">
+        <div class="brand-emblem">
+          <span class="brand-dot" id="header-dot"></span>
+          <span class="brand-title">KhaOS</span>
+          <span class="brand-sub">CONTROL CENTER</span>
+        </div>
+        <div class="hw-subtitle" id="hw-subtitle">Donanım algılanıyor...</div>
+      </div>
+
+      <div class="mode-pills" role="group" aria-label="Çalışma Modları">
+        <button class="mode-pill" id="btn-mode-active" onclick="sendServiceAction('start')">
+          <span class="pill-icon">⚡</span>
+          <span>Aktif Mod</span>
+        </button>
+        <button class="mode-pill" id="btn-mode-game" onclick="sendServiceAction('stop')">
+          <span class="pill-icon">🎮</span>
+          <span>Oyun Modu</span>
+        </button>
+        <button class="mode-pill subtle" id="btn-mode-restart" onclick="sendServiceAction('restart')">
+          <span class="pill-icon">↻</span>
+          <span>Yeniden Başlat</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- Left Navigation Rail -->
+      <nav class="nav-rail" aria-label="Ana Menü">
+        <button class="nav-item active" data-tab="dashboard" onclick="switchTab('dashboard')">
+          <span class="nav-glow"></span>
+          <span class="nav-icon">◈</span>
+          <span class="nav-label">Kontrol Merkezi</span>
+        </button>
+        <button class="nav-item" data-tab="assistant" onclick="switchTab('assistant')">
+          <span class="nav-glow"></span>
+          <span class="nav-icon">◉</span>
+          <span class="nav-label">Canlı Asistan</span>
+        </button>
+        <button class="nav-item" data-tab="logs" onclick="switchTab('logs')">
+          <span class="nav-glow"></span>
+          <span class="nav-icon">⚠</span>
+          <span class="nav-label">Hatalar &amp; Loglar</span>
+          <span class="nav-badge hidden" id="nav-error-badge">0</span>
+        </button>
+        <button class="nav-item" data-tab="devices" onclick="switchTab('devices')">
+          <span class="nav-glow"></span>
+          <span class="nav-icon">⌘</span>
+          <span class="nav-label">Sistem &amp; Cihazlar</span>
+        </button>
+
+        <div class="rail-footer">
+          <div class="rail-chip" id="rail-phase-chip">
+            <span class="pulse-dot"></span>
+            <span id="rail-phase-text">HAZIRLANIYOR</span>
+          </div>
+          <div class="rail-ip" id="rail-ip-text">LAN: --</div>
+        </div>
+      </nav>
+
+      <!-- Main Viewport -->
+      <main class="viewport">
+        <!-- TAB 1: DASHBOARD HUD -->
+        <section class="tab-view active" id="tab-dashboard">
+          <div class="hud-panel glass-card">
+            <div class="hud-header">
+              <div>
+                <span class="hud-kicker">GERÇEK ZAMANLI SİSTEM &amp; YAPAY ZEKÂ TELEMETRİSİ</span>
+                <div class="voice-banner-status" id="voice-status-banner">
+                  <span class="phase-pill" id="phase-pill">BEKLEMEDE</span>
+                  <span class="phase-detail" id="phase-detail">Hey KhaOS bekleniyor...</span>
+                </div>
+              </div>
+              <div class="hud-telemetry-mini">
+                <div class="mini-metric">
+                  <span class="mini-label">GPU</span>
+                  <span class="mini-val" id="gpu-mini-val">--% • --°C</span>
+                </div>
+                <div class="mini-metric">
+                  <span class="mini-label">VRAM</span>
+                  <span class="mini-val" id="vram-mini-val">-- / -- MB</span>
+                </div>
+                <div class="mini-metric">
+                  <span class="mini-label">PİL</span>
+                  <span class="mini-val" id="battery-mini-val">--</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="hud-canvas-wrap">
+              <canvas id="hud-canvas" width="940" height="330"></canvas>
+            </div>
+
+            <!-- Interactive Confirmation Bar (shown when Voice Loop awaits confirmation) -->
+            <div class="confirm-bar hidden" id="confirm-bar">
+              <div class="confirm-info">
+                <span class="confirm-tag">ONAY BEKLENİYOR</span>
+                <span class="confirm-text" id="confirm-text"></span>
+              </div>
+              <div class="confirm-actions">
+                <button class="btn-approve" onclick="submitTextCommand('Evet, onaylıyorum')">Onayla</button>
+                <button class="btn-reject" onclick="submitTextCommand('İptal et')">İptal Et</button>
+              </div>
+            </div>
+
+            <!-- Hardware Linear Strip -->
+            <div class="hw-bars-row">
+              <div class="hw-bar-block">
+                <div class="hw-bar-head">
+                  <span>İşlemci Kullanımı</span>
+                  <span id="bar-cpu-label">0% • 0 MHz</span>
+                </div>
+                <div class="segmented-bar"><div class="segmented-fill cyan" id="bar-cpu-fill"></div></div>
+              </div>
+              <div class="hw-bar-block">
+                <div class="hw-bar-head">
+                  <span>GPU Kullanımı &amp; Saat Hızı</span>
+                  <span id="bar-gpu-label">0% • 0 MHz</span>
+                </div>
+                <div class="segmented-bar"><div class="segmented-fill amber" id="bar-gpu-fill"></div></div>
+              </div>
+              <div class="hw-bar-block">
+                <div class="hw-bar-head">
+                  <span>Hafıza (RAM)</span>
+                  <span id="bar-ram-label">0% • 0 / 0 GB</span>
+                </div>
+                <div class="segmented-bar"><div class="segmented-fill violet" id="bar-ram-fill"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4 Service & Device Cards -->
+          <div class="cards-grid">
+            <div class="status-card glass-card" id="card-core">
+              <div class="card-top">
+                <span class="card-title">Core Sunucu</span>
+                <span class="conn-badge" id="badge-core">KAPALI</span>
+              </div>
+              <div class="card-primary" id="core-primary">:8765 / UDP :8766</div>
+              <div class="card-meta" id="core-meta">0 aksiyon • 0 kişi</div>
+            </div>
+
+            <div class="status-card glass-card" id="card-brain">
+              <div class="card-top">
+                <span class="card-title">Brain Ses Motoru</span>
+                <span class="conn-badge" id="badge-brain">KAPALI</span>
+              </div>
+              <div class="card-primary" id="brain-primary">:8767 HTTP Köprüsü</div>
+              <div class="card-meta" id="brain-meta">STT: -- • Wake: Efendim?</div>
+            </div>
+
+            <div class="status-card glass-card" id="card-phone">
+              <div class="card-top">
+                <span class="card-title">Telefon (KhaOS Pulse)</span>
+                <span class="conn-badge" id="badge-phone">BAĞLI DEĞİL</span>
+              </div>
+              <div class="card-primary" id="phone-primary">LAN: --</div>
+              <div class="card-meta" id="phone-meta">WebSocket cihazı bekleniyor</div>
+            </div>
+
+            <div class="status-card glass-card" id="card-ollama">
+              <div class="card-top">
+                <span class="card-title">Ollama LLM</span>
+                <span class="conn-badge" id="badge-ollama">KAPALI</span>
+              </div>
+              <div class="card-primary" id="ollama-primary">qwen2.5:7b</div>
+              <div class="card-meta" id="ollama-meta">VRAM durumu bekleniyor</div>
+            </div>
+          </div>
+
+          <!-- Live Transcript Preview + Quick Ask -->
+          <div class="live-strip glass-card">
+            <div class="live-turns" id="dashboard-live-turns">
+              <div class="turn-line muted">🎤 Son komut ve yanıtlar burada canlı görünür...</div>
+            </div>
+            <form class="quick-ask-form" onsubmit="return handleAskSubmit(event, 'dash-ask-input')">
+              <input
+                type="text"
+                id="dash-ask-input"
+                placeholder="KhaOS'a komut yaz (örn: Spotify'ı aç, ses seviyesi kaç?, Abim'e selam gönder)..."
+                autocomplete="off"
+              />
+              <button type="submit" class="btn-send">Gönder</button>
+            </form>
+          </div>
+        </section>
+
+        <!-- TAB 2: LIVE ASSISTANT -->
+        <section class="tab-view" id="tab-assistant">
+          <div class="split-panel">
+            <div class="glass-card chat-panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Canlı Ses &amp; Sohbet Akışı</h2>
+                  <p class="panel-sub" id="assistant-sub">Sesli komutlar, wake-word algılamaları ve yanıtlar gerçek zamanlı akar.</p>
+                </div>
+                <span class="phase-pill" id="assistant-phase-pill">BEKLEMEDE</span>
+              </div>
+
+              <div class="chat-feed" id="assistant-feed"></div>
+
+              <form class="quick-ask-form" onsubmit="return handleAskSubmit(event, 'chat-ask-input')">
+                <input
+                  type="text"
+                  id="chat-ask-input"
+                  placeholder="Yazılı komut gönder..."
+                  autocomplete="off"
+                />
+                <button type="submit" class="btn-send">Çalıştır</button>
+              </form>
+            </div>
+
+            <div class="glass-card quick-cmds-panel">
+              <h3>Hızlı Komutlar</h3>
+              <p class="panel-sub">Tek tıkla KhaOS Brain üzerinden test et</p>
+              <div class="quick-chip-list">
+                <button class="quick-chip" onclick="submitTextCommand('Ses seviyesi kaç?')">🔊 Ses seviyesi kaç?</button>
+                <button class="quick-chip" onclick="submitTextCommand('Şu an ne çalıyor?')">🎵 Şu an ne çalıyor?</button>
+                <button class="quick-chip" onclick="submitTextCommand('Sistem durumunu özetle')">📊 Sistem durumunu özetle</button>
+                <button class="quick-chip" onclick="submitTextCommand('Spotify uygulamasını aç')">🎧 Spotify'ı aç</button>
+                <button class="quick-chip" onclick="submitTextCommand('YouTube aç')">▶ YouTube'u aç</button>
+                <button class="quick-chip" onclick="submitTextCommand('WhatsApp rehberindeki kişileri listele')">💬 WhatsApp rehberi</button>
+                <button class="quick-chip" onclick="submitTextCommand('Ekran görüntüsü al')">📸 Ekran görüntüsü al</button>
+                <button class="quick-chip" onclick="submitTextCommand('Açık pencereleri listele')">🪟 Açık pencereler</button>
+              </div>
+
+              <div class="divider"></div>
+              <h3>Son Hata / Uyarı</h3>
+              <div class="last-error-box" id="assistant-last-error">Henüz hata kaydedilmedi.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: ERRORS & LOGS -->
+        <section class="tab-view" id="tab-logs">
+          <div class="glass-card logs-panel">
+            <div class="panel-head wrap">
+              <div>
+                <h2>Hata Takibi &amp; Servis Logları</h2>
+                <p class="panel-sub">Tüm sistem hataları otomatik olarak <code>errors.log</code> dosyasına ve buraya kaydedilir.</p>
+              </div>
+              <div class="log-controls">
+                <select id="log-source-filter" onchange="refreshLogs()">
+                  <option value="all">Tüm Kaynaklar</option>
+                  <option value="errors.log">errors.log</option>
+                  <option value="brain.log">brain.log</option>
+                  <option value="core.log">core.log</option>
+                  <option value="launcher.log">launcher.log</option>
+                </select>
+                <select id="log-level-filter" onchange="refreshLogs()">
+                  <option value="all">Tüm Seviyeler</option>
+                  <option value="ERROR">Sadece Hatalar (ERROR)</option>
+                  <option value="WARNING">Uyarılar (WARNING)</option>
+                  <option value="WAKE">Uyandırma (⚡)</option>
+                  <option value="USER">Kullanıcı (🎤)</option>
+                  <option value="BOT">KhaOS Yanıt (🤖)</option>
+                </select>
+                <button class="btn-outline" onclick="openLogsFolder()">Klasörü Aç</button>
+                <button class="btn-danger-outline" onclick="clearErrorLog()">Hataları Temizle</button>
+              </div>
+            </div>
+
+            <div class="errors-summary-strip" id="errors-summary-strip">
+              <div class="errors-summary-head">
+                <span>Tespit Edilen Son Hatalar (<span id="error-summary-count">0</span>)</span>
+              </div>
+              <div class="errors-list" id="errors-list"></div>
+            </div>
+
+            <div class="log-terminal" id="log-terminal"></div>
+          </div>
+        </section>
+
+        <!-- TAB 4: SYSTEM & DEVICES -->
+        <section class="tab-view" id="tab-devices">
+          <div class="devices-grid">
+            <div class="glass-card panel-card">
+              <div class="panel-head">
+                <h3>Bağlı Cihazlar &amp; Oturumlar</h3>
+                <button class="btn-outline" onclick="refreshConfigAndDevices()">Yenile</button>
+              </div>
+              <div id="connected-clients-list" class="clients-list"></div>
+            </div>
+
+            <div class="glass-card panel-card">
+              <h3>Ağ &amp; Eşleştirme Bilgisi</h3>
+              <p class="panel-sub">KhaOS Pulse (Android) için bu bilgileri kullanabilirsiniz.</p>
+              <div class="kv-grid" id="network-kv">
+                <div class="kv-row"><span>PC IP Adresi</span><strong id="cfg-lan-ip">--</strong></div>
+                <div class="kv-row"><span>Core WS / UDP Port</span><strong id="cfg-ports">8765 / 8766</strong></div>
+                <div class="kv-row"><span>Brain HTTP Port</span><strong id="cfg-brain-port">8767</strong></div>
+                <div class="kv-row">
+                  <span>Auth Token</span>
+                  <div class="token-actions">
+                    <code id="cfg-token-display">••••••••</code>
+                    <button class="btn-outline small" onclick="toggleTokenReveal()">Göster</button>
+                    <button class="btn-outline small" onclick="copyAuthToken()">Kopyala</button>
+                  </div>
+                </div>
+              </div>
+              <div class="divider"></div>
+              <label class="toggle-row">
+                <input type="checkbox" id="chk-startup" onchange="toggleStartup(this.checked)" />
+                <span>Windows başlangıcında arka planda otomatik çalıştır</span>
+              </label>
+            </div>
+
+            <div class="glass-card panel-card">
+              <h3>WhatsApp Rehberi (<span id="contacts-count">0</span>)</h3>
+              <form class="contact-add-form" onsubmit="return handleSaveContact(event)">
+                <input type="text" id="contact-name" placeholder="İsim (ör. abim)" required />
+                <input type="text" id="contact-phone" placeholder="Telefon (05XX...)" required />
+                <button type="submit" class="btn-send">Kaydet</button>
+              </form>
+              <div class="contacts-list" id="contacts-list"></div>
+            </div>
+
+            <div class="glass-card panel-card">
+              <h3>İzinli Uygulama Kısayolları (<span id="aliases-count">0</span>)</h3>
+              <div class="aliases-wrap" id="aliases-wrap"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -74,8 +74,9 @@ async def handle_websocket(
         await ws.close(code=4401)
         return
 
-    session = sessions.create(client=msg.client, version=msg.version)
-    logger.info("WebSocket connected: client=%s session=%s", msg.client, session.session_hex)
+    remote_ip = ws.client.host if ws.client else ""
+    session = sessions.create(client=msg.client, version=msg.version, remote_ip=remote_ip)
+    logger.info("WebSocket connected: client=%s ip=%s session=%s", msg.client, remote_ip, session.session_hex)
 
     await ws.send_json(
         {

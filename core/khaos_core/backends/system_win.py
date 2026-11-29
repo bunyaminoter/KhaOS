@@ -83,6 +83,19 @@ def _read_window_info(hwnd: Any) -> dict[str, Any] | None:
     return {"title": title, "process": proc_name, "pid": int(pid.value)}
 
 
+def _matches_process_name(proc_name: str, target: str) -> bool:
+    """Match exact exe names as well as Microsoft Store suffixed processes (e.g. WhatsApp.Root.exe)."""
+    name = proc_name.lower()
+    t = target.lower()
+    if name == t:
+        return True
+    if t.endswith(".exe"):
+        stem = t[:-4]
+        if stem and name.startswith(f"{stem}.") and name.endswith(".exe"):
+            return True
+    return False
+
+
 class WindowsSystemBackend:
     """Concrete Windows system backend."""
 
@@ -162,19 +175,6 @@ class WindowsSystemBackend:
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
         return {"process": process_name, "closed_count": terminated}
-
-
-def _matches_process_name(proc_name: str, target: str) -> bool:
-    """Match exact exe names as well as Microsoft Store suffixed processes (e.g. WhatsApp.Root.exe)."""
-    name = proc_name.lower()
-    t = target.lower()
-    if name == t:
-        return True
-    if t.endswith(".exe"):
-        stem = t[:-4]
-        if stem and name.startswith(f"{stem}.") and name.endswith(".exe"):
-            return True
-    return False
 
     def open_url(self, url: str) -> dict[str, Any]:
         parsed = urlparse(url)

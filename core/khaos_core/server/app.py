@@ -84,6 +84,19 @@ def create_app(
     async def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
+    @app.get("/status", dependencies=[Depends(require_token)])
+    async def status() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "version": __version__,
+            "host": cfg.host,
+            "ws_port": cfg.ws_port,
+            "udp_port": app.state.udp_port,
+            "actions_count": len(action_registry.list_schemas()),
+            "contacts_count": len(cfg.contacts),
+            "clients": sessions.list_sessions(),
+        }
+
     @app.get("/actions", dependencies=[Depends(require_token)])
     async def list_actions() -> dict[str, Any]:
         return {"actions": action_registry.list_schemas()}

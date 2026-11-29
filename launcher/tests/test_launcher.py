@@ -170,3 +170,75 @@ def test_classify_log_line_tags() -> None:
     ) == ("heard", True)
     assert classify_log_line("2026-11-28 [INFO] faster_whisper: Processing audio") == ("skip", False)
     assert classify_log_line("2026-11-28 [WARNING] something happened") == ("warn", False)
+
+
+def test_parse_log_entries_detects_errors_and_voices(tmp_path: Path) -> None:
+    from khaos_launcher.telemetry import parse_log_entries
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "brain.log").write_text(
+        "2026-11-29 09:47:41 [INFO] voice: ⚡ Uyandırma algılandı\n"
+        "🎤 Sen: WhatsApp'tan mesaj gönder\n"
+        "🤖 KhaOS: İşlem başarısız oldu: 'WindowsSystemBackend' object has no attribute 'open_whatsapp_chat'\n",
+        encoding="utf-8",
+    )
+    (logs / "errors.log").write_text(
+        "2026-11-29 09:48:01 [ERROR] agent: Confirmed action failed\n",
+        encoding="utf-8",
+    )
+
+    parsed = parse_log_entries(logs_dir=logs)
+    assert parsed["error_count"] == 2
+    levels = [e["level"] for e in parsed["entries"]]
+    assert "WAKE" in levels
+    assert "USER" in levels
+    assert "ERROR" in levels
+
+
+def test_local_ui_server_auth_snapshot_and_logs(tmp_path: Path, monkeypatch) -> None:
+    import json
+    import urllib.error
+    import urllib.request
+
+    from khaos_launcher.ui_server import LocalUIServer
+
+    repo = _make_fake_repo(tmp_path / "repo")
+    cfg_dir = tmp_path / "cfg"
+    monkeypatch.setenv("KHAOS_CONFIG_DIR", str(cfg_dir))
+    (cfg_dir / "logs").mkdir(parents=True, exist_ok=True)
+    (cfg_dir / "logs" / "errors.log").write_text("2026-11-29 [ERROR] test: boom\n", encoding="utf-8")
+
+    mgr = ServiceManager(
+        repo,
+        http_ok_fn=lambda url: False,
+        unload_fn=lambda url, model: True,
+        brain_startup_check_s=0.0,
+    )
+    srv = LocalUIServer(mgr, repo / "KhaOS.exe")
+    srv.start()
+    try:
+        # Unauthenticated API call must return 401
+        req_no_tok = urllib.request.Request(f"{srv.index_url}api/logs")
+        try:
+            urllib.request.urlopen(req_no_tok, timeout=3.0)
+            raise AssertionError("Expected 401 HTTPError")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 401
+
+        req_ok = urllib.request.Request(
+            f"{srv.index_url}api/logs",
+            headers={"X-UI-Token": srv.ui_token},
+        )
+        with urllib.request.urlopen(req_ok, timeout=3.0) as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["error_count"] == 1
+
+        # Index page injects UI token
+        with urllib.request.urlopen(srv.index_url, timeout=3.0) as html_resp:
+            html = html_resp.read().decode("utf-8")
+            assert srv.ui_token in html
+            assert "KhaOS Control Center" in html
+    finally:
+        srv.stop()

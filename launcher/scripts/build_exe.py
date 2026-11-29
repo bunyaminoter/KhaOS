@@ -33,6 +33,9 @@ def main() -> None:
     print(f"Generating icon: {ico_path}")
     save_ico(ico_path)
 
+    ui_dir = launcher_dir / "khaos_launcher" / "ui"
+    add_data_arg = f"{ui_dir};khaos_launcher/ui"
+
     cmd = [
         sys.executable,
         "-m",
@@ -50,6 +53,14 @@ def main() -> None:
         str(build_dir / "pyinstaller"),
         "--specpath",
         str(build_dir),
+        "--add-data",
+        add_data_arg,
+        "--collect-all",
+        "webview",
+        "--collect-all",
+        "pythonnet",
+        "--collect-all",
+        "clr_loader",
         "--hidden-import",
         "pystray._win32",
         "--hidden-import",
@@ -57,11 +68,7 @@ def main() -> None:
         "--hidden-import",
         "PIL.ImageDraw",
         "--hidden-import",
-        "tkinter",
-        "--hidden-import",
-        "tkinter.ttk",
-        "--hidden-import",
-        "tkinter.scrolledtext",
+        "psutil",
         str(entry),
     ]
     print("Running PyInstaller...")
@@ -72,8 +79,14 @@ def main() -> None:
         raise FileNotFoundError(f"Expected EXE not produced: {dist_exe}")
 
     desktop_exe = _get_desktop_dir() / "KhaOS.exe"
-    shutil.copy2(dist_exe, desktop_exe)
-    print(f"Copied EXE to Desktop: {desktop_exe}")
+    try:
+        shutil.copy2(dist_exe, desktop_exe)
+        print(f"Copied EXE to Desktop: {desktop_exe}")
+    except PermissionError:
+        print(
+            f"NOTE: {desktop_exe} is currently running and locked by Windows. "
+            f"Exit the running KhaOS tray app and copy {dist_exe} to Desktop."
+        )
 
     cfg_path = save_launcher_repo_root(repo_root)
     print(f"Saved launcher config: {cfg_path}")

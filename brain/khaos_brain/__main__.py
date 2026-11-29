@@ -10,9 +10,10 @@ import sys
 from khaos_brain import __version__
 from khaos_brain.agent import Agent, turkish_lower
 from khaos_brain.audio.tts import EdgeTTS, NullTTS, TTSBackend
-from khaos_brain.config import BrainSettings, load_brain_settings, resolve_core_token
+from khaos_brain.config import BrainSettings, get_config_dir, load_brain_settings, resolve_core_token
 from khaos_brain.core_client import CoreAuthError, CoreClient, CoreClientError
 from khaos_brain.llm import create_provider
+from khaos_brain.state import VoiceStateTracker
 from khaos_brain.tools import build_tool_specs
 
 
@@ -117,6 +118,11 @@ async def _run_async(args: argparse.Namespace, settings: BrainSettings) -> int:
         from khaos_brain.http_bridge import BrainHttpBridge
         from khaos_brain.voice_loop import run_voice
 
+        model_name = (
+            settings.ollama_model if settings.provider == "ollama" else settings.gemini_model
+        )
+        voice_state = VoiceStateTracker(model=model_name)
+
         bridge: BrainHttpBridge | None = None
         if settings.bridge_enabled:
             bridge = BrainHttpBridge(
@@ -124,6 +130,7 @@ async def _run_async(args: argparse.Namespace, settings: BrainSettings) -> int:
                 token,
                 host=settings.bridge_host,
                 port=settings.bridge_port,
+                state=voice_state,
             )
             await bridge.start()
 
@@ -135,6 +142,7 @@ async def _run_async(args: argparse.Namespace, settings: BrainSettings) -> int:
                 use_wake=not args.no_wake,
                 use_ptt=not args.no_ptt,
                 tts=tts,
+                state=voice_state,
             )
         finally:
             if bridge is not None:
@@ -166,9 +174,24 @@ def main(argv: list[str] | None = None) -> None:
     if args.core_url:
         settings.core_url = args.core_url
 
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    try:
+        logs_dir = get_config_dir() / "logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        err_handler = logging.FileHandler(logs_dir / "errors.log", encoding="utf-8")
+        err_handler.setLevel(logging.ERROR)
+        err_handler.setFormatter(
+            logging.Formatter("%(asctime)s [ERROR] %(name)s: %(message)s")
+        )
+        handlers.append(err_handler)
+    except OSError:
+        pass
+
     logging.basicConfig(
         level=getattr(logging, settings.log_level.upper(), logging.INFO),
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        handlers=handlers,
+        force=True,
     )
     logging.getLogger(__name__).debug("Starting KhaOS Brain v%s", __version__)
 

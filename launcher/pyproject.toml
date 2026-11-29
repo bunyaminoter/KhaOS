@@ -11,6 +11,8 @@ requires-python = ">=3.11"
 dependencies = [
   "pystray>=0.19.5",
   "Pillow>=10.0.0",
+  "pywebview>=5.3",
+  "psutil>=6.0.0",
 ]
 
 [project.optional-dependencies]

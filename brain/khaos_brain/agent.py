@@ -102,6 +102,11 @@ class Agent:
         """Return True when a dangerous action is awaiting user confirmation."""
         return self._pending is not None
 
+    @property
+    def pending_prompt(self) -> str | None:
+        """Confirmation prompt currently awaiting user approval, if any."""
+        return self._pending.prompt if self._pending else None
+
     async def start(self) -> None:
         """Fetch Core action schemas and initialize the LLM conversation."""
         schemas = await self._core.list_actions()
@@ -135,6 +140,7 @@ class Agent:
                     return f"{pending.label} işlemi başlatıldı."
                 err = result.get("error") or {}
                 msg = err.get("message") or "Bilinmeyen hata"
+                logger.error("Confirmed action '%s' failed: %s", pending.action_name, msg)
                 return f"İşlem başarısız oldu: {msg}"
             from khaos_brain.audio.wakeword import match_wake_phrase
 

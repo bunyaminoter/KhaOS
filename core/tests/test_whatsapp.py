@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from khaos_core.actions.context import ActionContext
+from khaos_core.actions.context import ActionContext, create_fake_context
 from khaos_core.actions.registry import ActionRegistry
 from khaos_core.actions.whatsapp import normalize_phone
-from khaos_core.backends.system_win import _matches_process_name
-from khaos_core.config import load_settings
+from khaos_core.backends.system_win import WindowsSystemBackend, _matches_process_name
+from khaos_core.config import Settings, load_settings
+from khaos_core.server.app import create_app
 
 
 def test_normalize_phone_turkish_and_invalid() -> None:
@@ -190,3 +191,41 @@ def test_matches_process_name_handles_store_suffix() -> None:
     assert _matches_process_name("WhatsApp.exe", "WhatsApp.exe") is True
     assert _matches_process_name("Coder.exe", "Code.exe") is False
     assert _matches_process_name("notepad.exe", "notepad.exe") is True
+
+
+def test_windows_system_backend_exposes_all_methods() -> None:
+    expected = (
+        "get_stats",
+        "open_app",
+        "close_app",
+        "open_url",
+        "get_active_window",
+        "list_windows",
+        "focus_window",
+        "get_clipboard",
+        "set_clipboard",
+        "open_whatsapp_chat",
+    )
+    for name in expected:
+        assert hasattr(WindowsSystemBackend, name), f"Missing method: {name}"
+
+
+def test_core_status_endpoint_reports_counts_and_clients(tmp_config_dir) -> None:
+    from fastapi.testclient import TestClient
+
+    settings = Settings(host="127.0.0.1", ws_port=0, udp_port=0, token="tok-status")
+    settings.contacts["abim"] = "905551112233"
+    ctx = create_fake_context(settings)
+    app = create_app(settings=settings, ctx=ctx, start_udp=False)
+
+    with TestClient(app) as client:
+        unauth = client.get("/status")
+        assert unauth.status_code == 401
+
+        res = client.get("/status", headers={"X-KhaOS-Token": "tok-status"})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "ok"
+        assert body["actions_count"] == 41
+        assert body["contacts_count"] == 1
+        assert body["clients"] == []
