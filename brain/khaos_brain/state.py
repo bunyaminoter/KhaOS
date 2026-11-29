@@ -27,6 +27,25 @@ class VoiceStateTracker:
         self.updated_at: float = time.time()
         self.events: deque[dict[str, Any]] = deque(maxlen=150)
         self.errors: deque[dict[str, Any]] = deque(maxlen=100)
+        self._tts_active: bool = False
+        self._last_tts_end_monotonic: float = 0.0
+
+    def begin_tts(self) -> None:
+        with self._lock:
+            self._tts_active = True
+
+    def end_tts(self) -> None:
+        with self._lock:
+            self._tts_active = False
+            self._last_tts_end_monotonic = time.monotonic()
+
+    def is_tts_muted(self, cooldown_s: float = 1.2) -> bool:
+        with self._lock:
+            if self._tts_active:
+                return True
+            if self._last_tts_end_monotonic <= 0.0:
+                return False
+            return (time.monotonic() - self._last_tts_end_monotonic) < cooldown_s
 
     def set_phase(
         self,

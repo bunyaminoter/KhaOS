@@ -33,7 +33,7 @@ SYSTEM_PROMPT = (
 )
 
 _APPROVAL_WORDS = frozenset({"evet", "onay", "onaylıyorum", "onayla", "tamam", "olur", "yap", "gönder"})
-_REJECTION_WORDS = frozenset({"hayır", "iptal", "vazgeç", "dur"})
+_REJECTION_WORDS = frozenset({"hayır", "iptal", "vazgeç", "dur", "gönderme", "kapatma"})
 
 _DANGEROUS_LABELS = {
     "system.shutdown": "Bilgisayarı kapatma",
@@ -86,6 +86,23 @@ def _classify_confirmation(text: str) -> bool:
     if tokens & _REJECTION_WORDS:
         return False
     return bool(tokens & _APPROVAL_WORDS)
+
+
+def _is_prompt_echo(text: str, prompt: str) -> bool:
+    """Detect whether transcribed speech is KhaOS's own confirmation prompt echoed by speakers."""
+    norm_text = turkish_lower(text)
+    if not norm_text or not prompt:
+        return False
+    text_tokens = re.findall(r"[^\W_]+", norm_text)
+    if not text_tokens:
+        return False
+    if "onaylıyor musun" in norm_text and "onaylıyorum" not in text_tokens:
+        return True
+    if len(text_tokens) < 4:
+        return False
+    prompt_tokens = set(re.findall(r"[^\W_]+", turkish_lower(prompt)))
+    matches = sum(1 for t in text_tokens if t in prompt_tokens)
+    return matches >= 4 and (matches / len(text_tokens)) >= 0.55
 
 
 def _is_hallucinated_youtube_url(url: str, user_text: str) -> bool:
@@ -268,6 +285,9 @@ class Agent:
         assert self._conversation is not None
 
         if self._pending is not None:
+            if _is_prompt_echo(text, self._pending.prompt):
+                logger.info("Ignored TTS prompt echo while awaiting confirmation: %r", text)
+                return ""
             pending = self._pending
             self._pending = None
             self._pending_created_at = 0.0

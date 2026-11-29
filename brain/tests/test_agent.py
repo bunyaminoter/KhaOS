@@ -468,3 +468,57 @@ async def test_agent_recovers_parameterized_text_tool_calls(sample_schemas) -> N
     yt_reply = await agent3.handle("YouTube'da seni dert etmeler aç")
     assert yt_reply == "Müzik açıldı."
     assert core3.calls == [("web.youtube_play", {"query": "seni dert etmeler"})]
+
+
+async def test_agent_ignores_tts_prompt_echo_and_keeps_pending_confirmation(sample_schemas) -> None:
+    schemas = [
+        *sample_schemas,
+        {
+            "name": "whatsapp.send_message",
+            "description": "Send a WhatsApp message.",
+            "dangerous": True,
+            "params_schema": {
+                "type": "object",
+                "properties": {
+                    "contact": {"type": "string"},
+                    "text": {"type": "string"},
+                    "confirm": {"type": "boolean", "default": False},
+                },
+                "required": ["contact", "text"],
+            },
+        },
+    ]
+    core = FakeCoreBridge(schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="1",
+                        name="whatsapp__send_message",
+                        arguments={"contact": "abim", "text": "merhaba"},
+                    )
+                ]
+            )
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    prompt = await agent.handle("WhatsApp'tan abime merhaba yaz")
+    assert "Onaylıyor musun?" in prompt
+    assert agent.has_pending_confirmation
+
+    # Simulates PC speaker echo of the confirmation prompt picked up by STT
+    echo_reply = await agent.handle("Abin kişisine merhaba WhatsApp mesajı gönderme işlemi yapılacak.")
+    assert echo_reply == ""
+    assert agent.has_pending_confirmation
+    assert core.calls == []
+
+    # User's actual approval shortly after must still execute the pending action
+    confirm_reply = await agent.handle("Onaylıyorum.")
+    assert confirm_reply == "Mesaj gönderildi."
+    assert not agent.has_pending_confirmation
+    assert core.calls == [
+        ("whatsapp.send_message", {"contact": "abim", "text": "merhaba", "confirm": True})
+    ]

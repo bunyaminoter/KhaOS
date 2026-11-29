@@ -255,8 +255,14 @@ class BrainHttpBridge:
                     pending=pending_prompt,
                 )
 
-            if speak and self._tts is not None:
-                await self._tts.say(reply)
+            if speak and reply and self._tts is not None:
+                if self._state is not None:
+                    self._state.begin_tts()
+                try:
+                    await self._tts.say(reply)
+                finally:
+                    if self._state is not None:
+                        self._state.end_tts()
 
             if self._state is not None:
                 pending_prompt = getattr(self._agent, "pending_prompt", None)

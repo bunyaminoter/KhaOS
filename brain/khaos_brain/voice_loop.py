@@ -68,6 +68,16 @@ async def _handle_and_speak(
         state.add_event("user", spoken_user)
         state.set_phase("thinking", detail="Komut işleniyor...", user_text=spoken_user)
     reply = await agent.handle(text)
+    if not reply:
+        if state is not None:
+            pending_prompt = getattr(agent, "pending_prompt", None)
+            has_pending = bool(agent.has_pending_confirmation)
+            state.set_phase(
+                "confirming" if has_pending else "idle",
+                detail="Onay bekleniyor..." if has_pending else "Dinlemede",
+                pending=pending_prompt,
+            )
+        return
     if not isinstance(active_tts, NullTTS):
         print(f"🤖 KhaOS: {reply}", flush=True)
     if state is not None:
@@ -82,7 +92,13 @@ async def _handle_and_speak(
             reply_text=reply,
             pending=pending_prompt,
         )
-    await active_tts.say(reply)
+    if state is not None:
+        state.begin_tts()
+    try:
+        await active_tts.say(reply)
+    finally:
+        if state is not None:
+            state.end_tts()
     if state is not None:
         pending_prompt = getattr(agent, "pending_prompt", None)
         has_pending = bool(agent.has_pending_confirmation)
@@ -221,6 +237,11 @@ async def run_voice(
                 try:
                     frame = await asyncio.wait_for(mic.read(), timeout=0.1)
                 except TimeoutError:
+                    continue
+
+                if state is not None and state.is_tts_muted(1.2):
+                    pre_roll.clear()
+                    mic.drain()
                     continue
 
                 if wake_detector is not None:
