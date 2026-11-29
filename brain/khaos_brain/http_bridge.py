@@ -214,7 +214,12 @@ class BrainHttpBridge:
 
         async with self._lock:
             if self._state is not None:
-                self._state.add_event("wake", "Saat mikrofonundan ses alındı")
+                msg = (
+                    "Saat mikrofonundan ses alındı"
+                    if source == "watch"
+                    else "Telefon mikrofonundan ses alındı (saat HFP bağlı değil)"
+                )
+                self._state.add_event("wake", msg)
                 self._state.set_phase("listening", detail="Saat sesi çözülüyor...")
 
             transcribe_kwargs: dict[str, Any] = {"initial_prompt": self._stt_prompt}

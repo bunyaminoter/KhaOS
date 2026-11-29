@@ -20,18 +20,28 @@ class AssistantTab extends StatefulWidget {
   State<AssistantTab> createState() => _AssistantTabState();
 }
 
-class _AssistantTabState extends State<AssistantTab> {
+class _AssistantTabState extends State<AssistantTab> with WidgetsBindingObserver {
   final TextEditingController _inputCtrl = TextEditingController();
   final List<_ChatEntry> _messages = [];
   bool _busy = false;
   bool _watchConnected = false;
   bool _watchNeedsPermission = false;
   String _watchName = '';
+  String _bondedWatchName = '';
+  bool _ttsReady = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refreshWatchInfo();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshWatchInfo());
+    }
   }
 
   Future<void> _refreshWatchInfo() async {
@@ -41,7 +51,36 @@ class _AssistantTabState extends State<AssistantTab> {
       _watchConnected = info['connected'] == true;
       _watchNeedsPermission = info['needsPermission'] == true;
       _watchName = info['name']?.toString() ?? '';
+      _bondedWatchName = info['bondedWatchName']?.toString() ?? '';
+      _ttsReady = info['ttsReady'] == true;
     });
+  }
+
+  Future<void> _testWatchSpeaker() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final ok = await NativeBridge.speakOnWatch(
+        'KhaOS saat sesi hazır. Onaylıyor musun?',
+        keepScoOpen: false,
+        playReadyBeep: true,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'Saat hoparlöründen ses çalındı'
+                : 'Saat hoparlörüne ulaşılamadı (HFP ses bağlantısını kontrol edin)',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+      unawaited(_refreshWatchInfo());
+    }
   }
 
   Future<void> _sendText(String text) async {
@@ -117,6 +156,7 @@ class _AssistantTabState extends State<AssistantTab> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _inputCtrl.dispose();
     super.dispose();
   }
@@ -127,6 +167,25 @@ class _AssistantTabState extends State<AssistantTab> {
         !_messages.last.fromUser &&
         _messages.last.text.contains('Onaylıyor musun');
 
+    final hasBondedOnly = !_watchConnected && _bondedWatchName.isNotEmpty;
+    final watchIconColor = _watchConnected
+        ? const Color(0xFF22C55E)
+        : (hasBondedOnly ? const Color(0xFFF59E0B) : Colors.white54);
+    final watchTitle = _watchConnected
+        ? 'Saat HFP Hazır ($_watchName)'
+        : (hasBondedOnly
+            ? '$_bondedWatchName (HFP Bağlı Değil)'
+            : 'Saat Mikrofonu (Bluetooth SCO)');
+    final watchSubtitle = _watchConnected
+        ? (_ttsReady
+            ? 'Saatten konuş veya Ses Testi ile kontrol et'
+            : 'Saat HFP bağlı (TTS hazırlanıyor...)')
+        : (hasBondedOnly
+            ? 'Saat mikrofonu ve sesi için Bluetooth ayarlarından saat sesini bağlayın'
+            : (_watchNeedsPermission
+                ? "Bluetooth izni için Saatten Konuş'a dokunun"
+                : 'Saat HFP mikrofonu algılanmadı (yenilemeyi deneyin)'));
+
     return Padding(
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -135,43 +194,61 @@ class _AssistantTabState extends State<AssistantTab> {
             margin: const EdgeInsets.only(bottom: 10),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.watch,
-                    color: _watchConnected ? const Color(0xFF22C55E) : Colors.white54,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _watchConnected
-                              ? 'Saat Mikrofonu Hazır ($_watchName)'
-                              : 'Saat Mikrofonu (Bluetooth SCO)',
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.watch,
+                        color: watchIconColor,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              watchTitle,
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                            ),
+                            Text(
+                              watchSubtitle,
+                              style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.65)),
+                            ),
+                          ],
                         ),
-                        Text(
-                          _watchConnected
-                              ? 'Saatten konuş veya Medya Köprüsünde saatten 2× ⏮ bas'
-                              : (_watchNeedsPermission
-                                  ? "Bluetooth izni için Saatten Konuş'a dokunun"
-                                  : 'Saat HFP mikrofonu algılanmadı (yenilemeyi deneyin)'),
-                          style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.65)),
+                      ),
+                      IconButton(
+                        tooltip: 'Yenile',
+                        onPressed: _refreshWatchInfo,
+                        icon: const Icon(Icons.refresh, size: 18),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      if (_watchConnected)
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _testWatchSpeaker,
+                          icon: const Icon(Icons.volume_up, size: 16),
+                          label: const Text('Ses Testi'),
+                        )
+                      else if (hasBondedOnly)
+                        OutlinedButton.icon(
+                          onPressed: () => NativeBridge.openBluetoothSettings(),
+                          icon: const Icon(Icons.bluetooth, size: 16),
+                          label: const Text('Bluetooth'),
                         ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Yenile',
-                    onPressed: _refreshWatchInfo,
-                    icon: const Icon(Icons.refresh, size: 18),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: _busy ? null : _startWatchVoice,
-                    icon: const Icon(Icons.mic, size: 18),
-                    label: const Text('Saatten Konuş'),
+                      FilledButton.tonalIcon(
+                        onPressed: _busy ? null : _startWatchVoice,
+                        icon: const Icon(Icons.mic, size: 18),
+                        label: const Text('Saatten Konuş'),
+                      ),
+                    ],
                   ),
                 ],
               ),

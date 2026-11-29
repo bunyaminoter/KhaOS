@@ -136,4 +136,13 @@ class NativeBridge {
       return false;
     }
   }
+
+  static Future<bool> openBluetoothSettings() async {
+    try {
+      final res = await _channel.invokeMethod<bool>('openBluetoothSettings');
+      return res ?? false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
 }

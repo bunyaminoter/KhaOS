@@ -2,6 +2,7 @@ package com.khaos.khaos_pulse
 
 import android.Manifest
 import android.app.Activity
+import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
@@ -16,9 +17,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -35,6 +38,7 @@ import kotlin.math.sqrt
 class MainActivity : FlutterActivity() {
 
     companion object {
+        private const val TAG = "KhaOSWatch"
         private const val CHANNEL_NAME = "com.khaos.pulse/bridge"
         private const val REQ_SPEECH = 2001
         private const val REQ_NOTIF = 2002
@@ -183,17 +187,37 @@ class MainActivity : FlutterActivity() {
                 "getBluetoothWatchInfo" -> {
                     val audioMgr = getSystemService(AUDIO_SERVICE) as AudioManager
                     val dev = findBluetoothScoDevice(audioMgr)
+                    val bondedWatch = findBondedWatchName()
                     val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                         checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
                         PackageManager.PERMISSION_GRANTED
+                    Log.i(
+                        TAG,
+                        "getBluetoothWatchInfo connected=${dev != null} name=${dev?.productName} " +
+                            "bondedWatch=$bondedWatch ttsReady=$ttsReady needsPerm=$needsPermission"
+                    )
                     result.success(
                         mapOf(
                             "connected" to (dev != null),
                             "name" to (dev?.productName?.toString() ?: ""),
+                            "bondedWatchName" to bondedWatch,
                             "needsPermission" to needsPermission,
                             "ttsReady" to ttsReady
                         )
                     )
+                }
+
+                "openBluetoothSettings" -> {
+                    try {
+                        val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "openBluetoothSettings failed: ${e.message}")
+                        result.success(false)
+                    }
                 }
 
                 "recordWatchAudio" -> {
@@ -363,11 +387,32 @@ class MainActivity : FlutterActivity() {
         } ?: outputs.firstOrNull()
     }
 
+    private fun findBondedWatchName(): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return ""
+        }
+        return try {
+            val btMgr = getSystemService(BLUETOOTH_SERVICE) as? BluetoothManager
+            val bonded = btMgr?.adapter?.bondedDevices ?: return ""
+            bonded.firstOrNull {
+                val n = it.name?.lowercase() ?: ""
+                n.contains("watch") || n.contains("huawei")
+            }?.name ?: ""
+        } catch (e: Exception) {
+            Log.w(TAG, "findBondedWatchName failed: ${e.message}")
+            ""
+        }
+    }
+
     private fun initWatchTts() {
         if (tts != null) return
         try {
             var engine: TextToSpeech? = null
             engine = TextToSpeech(applicationContext) { status ->
+                Log.i(TAG, "initWatchTts callback status=$status")
                 if (status == TextToSpeech.SUCCESS) {
                     val inst = engine ?: return@TextToSpeech
                     val trRes = inst.setLanguage(Locale.forLanguageTag("tr-TR"))
@@ -409,10 +454,14 @@ class MainActivity : FlutterActivity() {
                         }
                     })
                     ttsReady = true
+                    Log.i(TAG, "initWatchTts ready=true trRes=$trRes")
+                } else {
+                    Log.w(TAG, "initWatchTts failed status=$status")
                 }
             }
             tts = engine
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "initWatchTts exception: ${e.message}")
             ttsReady = false
         }
     }
@@ -428,6 +477,7 @@ class MainActivity : FlutterActivity() {
                 scoLegacyStarted
             }
             if (alreadyLatched) {
+                Log.i(TAG, "ensureWatchSco alreadyLatched=true device=$scoDeviceName")
                 return ScoState(
                     usedWatch = true,
                     alreadyOpen = true,
@@ -447,10 +497,19 @@ class MainActivity : FlutterActivity() {
 
             val targetDev = findBluetoothScoDevice(audioMgr)
             val scoInputHint = findBluetoothScoInput(audioMgr)
-            val hasRealSco = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                audioMgr.availableCommunicationDevices.any {
+            val commScoCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioMgr.availableCommunicationDevices.count {
                     it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-                }) || (scoInputHint != null)
+                }
+            } else {
+                0
+            }
+            val hasRealSco = (commScoCount > 0) || (scoInputHint != null)
+            Log.i(
+                TAG,
+                "ensureWatchSco target=${targetDev?.productName} commScoCount=$commScoCount " +
+                    "scoInputHint=${scoInputHint?.productName} hasRealSco=$hasRealSco"
+            )
 
             if (!hasRealSco) {
                 try {
@@ -475,7 +534,15 @@ class MainActivity : FlutterActivity() {
                             }
                             Thread.sleep(40)
                         }
+                        if (usedWatchMic) {
+                            Thread.sleep(250L)
+                        }
                     }
+                    Log.i(
+                        TAG,
+                        "ensureWatchSco settled active=${audioMgr.communicationDevice?.type} " +
+                            "name=${audioMgr.communicationDevice?.productName} usedWatch=$usedWatchMic"
+                    )
                 } else if (targetDev != null) {
                     @Suppress("DEPRECATION")
                     audioMgr.startBluetoothSco()
@@ -485,7 +552,8 @@ class MainActivity : FlutterActivity() {
                     usedWatchMic = true
                     Thread.sleep(650)
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "ensureWatchSco error: ${e.message}")
             }
 
             val devName = targetDev?.productName?.toString() ?: ""
@@ -505,6 +573,7 @@ class MainActivity : FlutterActivity() {
         synchronized(scoLock) {
             mainHandler.removeCallbacks(scoWatchdog)
             val audioMgr = getSystemService(AUDIO_SERVICE) as AudioManager
+            Log.i(TAG, "releaseWatchSco scoActive=$scoActive scoCommSet=$scoCommSet scoLegacy=$scoLegacyStarted")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && scoCommSet) {
                 try {
                     audioMgr.clearCommunicationDevice()
@@ -673,6 +742,11 @@ class MainActivity : FlutterActivity() {
                 val pcmBytes = pcmOut.toByteArray()
                 val wavBytes = encodeWav(pcmBytes, sampleRate)
                 val durationMs = (pcmBytes.size / 2L) * 1000L / sampleRate
+                Log.i(
+                    TAG,
+                    "startWatchAudioCapture done usedWatchMic=$usedWatchMic ttsReady=$ttsReady " +
+                        "durationMs=$durationMs gotSpeech=$speechStarted peakRms=${maxRms.toInt()}"
+                )
                 runOnUiThread {
                     res.success(
                         mapOf(
@@ -725,6 +799,7 @@ class MainActivity : FlutterActivity() {
             try {
                 val sco = ensureWatchSco(audioMgr)
                 if (!sco.usedWatch) {
+                    Log.w(TAG, "speakTextOnWatch aborted: usedWatch=false")
                     if (!keepScoOpen) releaseWatchSco()
                     runOnUiThread { res.success(false) }
                     return@Thread
@@ -732,6 +807,7 @@ class MainActivity : FlutterActivity() {
 
                 PulseMediaService.updateStatusBanner("🔊 Konuşuyor...", text.take(40))
                 val engine = tts
+                Log.i(TAG, "speakTextOnWatch start ttsReady=$ttsReady len=${text.length} beep=$playReadyBeep")
                 if (engine != null && ttsReady) {
                     val uttId = "watch_tts_${System.nanoTime()}"
                     tempFile = File(cacheDir, "$uttId.wav")
@@ -743,9 +819,14 @@ class MainActivity : FlutterActivity() {
                         val completed = latch.await(4000L, TimeUnit.MILLISECONDS)
                         val ok = ttsSuccess.remove(uttId) ?: false
                         ttsLatches.remove(uttId)
+                        Log.i(TAG, "speakTextOnWatch synth completed=$completed ok=$ok fileLen=${tempFile.length()}")
                         if (completed && ok && tempFile.exists() && tempFile.length() > 44L) {
                             val parsed = parseWav(tempFile.readBytes())
                             if (parsed != null && parsed.pcm.isNotEmpty()) {
+                                Log.i(
+                                    TAG,
+                                    "speakTextOnWatch parsed sr=${parsed.sampleRate} ch=${parsed.channels} pcm=${parsed.pcm.size}"
+                                )
                                 spoken = playPcmOnSco(
                                     audioMgr = audioMgr,
                                     sampleRate = parsed.sampleRate,
@@ -756,10 +837,12 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     } else {
+                        Log.w(TAG, "speakTextOnWatch synthesizeToFile status=$synthStatus")
                         ttsLatches.remove(uttId)
                     }
 
                     if (!spoken) {
+                        Log.w(TAG, "speakTextOnWatch falling back to engine.speak")
                         val fallbackId = "watch_fb_${System.nanoTime()}"
                         val fbLatch = CountDownLatch(1)
                         ttsLatches[fallbackId] = fbLatch
@@ -867,6 +950,11 @@ class MainActivity : FlutterActivity() {
             if (scoOut != null) {
                 track.preferredDevice = scoOut
             }
+            Log.i(
+                TAG,
+                "playPcmOnSco sr=$sampleRate ch=$channels totalFrames=$totalFrames " +
+                    "expectedMs=$expectedDurationMs scoOut=${scoOut?.productName}"
+            )
 
             track.play()
             var offset = 0
@@ -883,9 +971,14 @@ class MainActivity : FlutterActivity() {
                 if (playedFrames >= totalFrames) break
                 Thread.sleep(25)
             }
+            Log.i(
+                TAG,
+                "playPcmOnSco finished playedFrames=${track.playbackHeadPosition.toLong() and 0xFFFFFFFFL} / $totalFrames"
+            )
             Thread.sleep(120L)
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "playPcmOnSco exception: ${e.message}")
             false
         } finally {
             try {
