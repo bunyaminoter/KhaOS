@@ -284,7 +284,11 @@ async def run_voice(
                 if not text:
                     continue
 
-                if agent.has_pending_confirmation and (time.monotonic() - pending_asked_at) < 15.0:
+                effective_pending_ts = max(
+                    pending_asked_at,
+                    float(getattr(agent, "pending_created_at", 0.0) or 0.0),
+                )
+                if agent.has_pending_confirmation and (time.monotonic() - effective_pending_ts) < 20.0:
                     await _handle_and_speak(agent, active_tts, text, state=state)
                     pending_asked_at = time.monotonic() if agent.has_pending_confirmation else 0.0
                     mic.drain()

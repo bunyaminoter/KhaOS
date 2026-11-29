@@ -1,11 +1,13 @@
 package com.khaos.khaos_pulse
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -205,6 +207,11 @@ class PulseMediaService : Service() {
                 if (watchVoiceTriggerEnabled && (now - lastPrevTapMs) <= 2200L) {
                     lastPrevTapMs = 0L
                     currentPlaying = true
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        WatchMicService.start(this@PulseMediaService)
+                    }
                     applyMetadata("⌚ Dinliyor...", "Saate konuşun", true, currentVolume)
                     onCommand?.invoke("watch.voice_trigger", emptyMap())
                 } else {

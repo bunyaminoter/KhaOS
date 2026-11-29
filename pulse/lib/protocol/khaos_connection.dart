@@ -373,6 +373,7 @@ class KhaosConnection extends ChangeNotifier {
       return {
         'transcript': decoded?['transcript']?.toString() ?? '',
         'reply': decoded?['reply']?.toString() ?? 'Tamam.',
+        'needsConfirmation': (decoded?['needs_confirmation'] == true).toString(),
       };
     } on SocketException {
       return {
@@ -388,7 +389,52 @@ class KhaosConnection extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, String>> triggerWatchVoiceCommand() async {
+  Future<Map<String, String>> _captureAndAskOnce({String sourceFallback = 'phone_sco'}) async {
+    final capture = await NativeBridge.recordWatchAudio();
+    if (capture == null || capture['wav'] is! Uint8List) {
+      return {'transcript': '', 'reply': 'Saat mikrofonu başlatılamadı.', 'usedWatchMic': 'false'};
+    }
+
+    final wav = capture['wav'] as Uint8List;
+    final sr = (capture['sampleRate'] as num?)?.toInt() ?? 16000;
+    final usedWatchMic = capture['usedWatchMic'] == true;
+    final gotSpeech = capture['gotSpeech'] == true;
+    final peakRms = (capture['peakRms'] as num?)?.toInt() ?? 0;
+    final devName = capture['deviceName']?.toString() ?? '';
+
+    if ((!gotSpeech && peakRms < 35) || wav.lengthInBytes <= 1024) {
+      return {
+        'transcript': '',
+        'reply': 'Ses algılanamadı, tekrar deneyin.',
+        'usedWatchMic': usedWatchMic.toString(),
+        'deviceName': devName,
+      };
+    }
+
+    if (_watchBridgeEnabled) {
+      await NativeBridge.updateMediaMetadata(
+        title: '🧠 Düşünüyor...',
+        artist: 'KhaOS Brain',
+        isPlaying: _status.isPlaying,
+        volume: _status.volumeLevel,
+      );
+    }
+
+    final res = await askBrainAudio(
+      wav,
+      sampleRate: sr,
+      source: usedWatchMic ? 'watch' : sourceFallback,
+    );
+    return {
+      'transcript': res['transcript'] ?? '',
+      'reply': res['reply'] ?? 'Tamam.',
+      'needsConfirmation': res['needsConfirmation'] ?? 'false',
+      'usedWatchMic': usedWatchMic.toString(),
+      'deviceName': devName,
+    };
+  }
+
+  Future<Map<String, String>> triggerWatchVoiceCommand({bool allowAutoConfirm = true}) async {
     if (_watchVoiceBusy) {
       return {'transcript': '', 'reply': 'Saat sesli komutu zaten sürüyor.', 'usedWatchMic': 'false'};
     }
@@ -396,49 +442,37 @@ class KhaosConnection extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final capture = await NativeBridge.recordWatchAudio();
-      if (capture == null || capture['wav'] is! Uint8List) {
-        return {'transcript': '', 'reply': 'Saat mikrofonu başlatılamadı.', 'usedWatchMic': 'false'};
+      final first = await _captureAndAskOnce();
+      final transcript = first['transcript'] ?? '';
+      var finalReply = first['reply'] ?? 'Tamam.';
+      var confirmTranscript = '';
+      var confirmReply = '';
+
+      if (first['needsConfirmation'] == 'true' && allowAutoConfirm) {
+        if (_watchBridgeEnabled) {
+          await NativeBridge.updateMediaMetadata(
+            title: '❓ Onaylıyor musun?',
+            artist: 'Evet veya Hayır deyin',
+            isPlaying: _status.isPlaying,
+            volume: _status.volumeLevel,
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        final second = await _captureAndAskOnce();
+        confirmTranscript = second['transcript'] ?? '';
+        confirmReply = second['reply'] ?? '';
+        if (confirmReply.isNotEmpty) {
+          finalReply = confirmReply;
+        }
       }
 
-      final wav = capture['wav'] as Uint8List;
-      final sr = (capture['sampleRate'] as num?)?.toInt() ?? 16000;
-      final usedWatchMic = capture['usedWatchMic'] == true;
-      final gotSpeech = capture['gotSpeech'] == true;
-      final devName = capture['deviceName']?.toString() ?? '';
-
-      if (!gotSpeech && wav.lengthInBytes <= 1024) {
-        return {
-          'transcript': '',
-          'reply': 'Konuşma algılanamadı.',
-          'usedWatchMic': usedWatchMic.toString(),
-          'deviceName': devName,
-        };
-      }
+      _lastWatchTranscript = confirmTranscript.isNotEmpty ? confirmTranscript : transcript;
+      _lastWatchReply = finalReply;
 
       if (_watchBridgeEnabled) {
         await NativeBridge.updateMediaMetadata(
-          title: '🧠 Düşünüyor...',
-          artist: 'KhaOS Brain',
-          isPlaying: _status.isPlaying,
-          volume: _status.volumeLevel,
-        );
-      }
-
-      final res = await askBrainAudio(
-        wav,
-        sampleRate: sr,
-        source: usedWatchMic ? 'watch' : 'phone_sco',
-      );
-      final transcript = res['transcript'] ?? '';
-      final reply = res['reply'] ?? 'Tamam.';
-      _lastWatchTranscript = transcript;
-      _lastWatchReply = reply;
-
-      if (_watchBridgeEnabled) {
-        await NativeBridge.updateMediaMetadata(
-          title: '🤖 $reply',
-          artist: transcript.isNotEmpty ? '⌚ $transcript' : 'KhaOS Brain',
+          title: '🤖 $finalReply',
+          artist: _lastWatchTranscript!.isNotEmpty ? '⌚ $_lastWatchTranscript' : 'KhaOS Brain',
           isPlaying: _status.isPlaying,
           volume: _status.volumeLevel,
         );
@@ -453,9 +487,12 @@ class KhaosConnection extends ChangeNotifier {
 
       return {
         'transcript': transcript,
-        'reply': reply,
-        'usedWatchMic': usedWatchMic.toString(),
-        'deviceName': devName,
+        'reply': first['reply'] ?? finalReply,
+        'confirmTranscript': confirmTranscript,
+        'confirmReply': confirmReply,
+        'finalReply': finalReply,
+        'usedWatchMic': first['usedWatchMic'] ?? 'false',
+        'deviceName': first['deviceName'] ?? '',
       };
     } finally {
       _watchVoiceBusy = false;

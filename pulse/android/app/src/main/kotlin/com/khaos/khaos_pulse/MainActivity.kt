@@ -288,6 +288,11 @@ class MainActivity : FlutterActivity() {
             var scoLegacyStarted = false
 
             try {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    WatchMicService.start(this)
+                }
                 PulseMediaService.pauseKeepAliveAudio()
 
                 val targetDev = findBluetoothScoDevice(audioMgr)
@@ -393,6 +398,7 @@ class MainActivity : FlutterActivity() {
                 var speechMs = 0L
                 var silenceMs = 0L
                 var noiseRms = 120.0
+                var maxRms = 0.0
 
                 while (true) {
                     val elapsedMs = System.currentTimeMillis() - startMs
@@ -417,6 +423,7 @@ class MainActivity : FlutterActivity() {
                     pcmOut.write(byteBuf, 0, readSamples * 2)
 
                     val rms = sqrt(sumSq / readSamples)
+                    if (rms > maxRms) maxRms = rms
                     val threshold = maxOf(noiseRms * 2.2, 220.0).coerceAtMost(900.0)
                     if (rms >= threshold) {
                         speechMs += chunkMs
@@ -447,7 +454,8 @@ class MainActivity : FlutterActivity() {
                             "usedWatchMic" to usedWatchMic,
                             "sampleRate" to sampleRate,
                             "durationMs" to durationMs.toInt(),
-                            "gotSpeech" to speechStarted
+                            "gotSpeech" to speechStarted,
+                            "peakRms" to maxRms.toInt()
                         )
                     )
                 }
@@ -481,6 +489,7 @@ class MainActivity : FlutterActivity() {
                 } catch (_: Exception) {
                 }
                 PulseMediaService.resumeKeepAliveAudio()
+                WatchMicService.stop(this)
                 isRecordingWatchAudio = false
             }
         }.start()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -230,6 +231,7 @@ class Agent:
         self._specs_by_encoded: dict[str, ToolSpec] = {}
         self._conversation: Conversation | None = None
         self._pending: PendingConfirmation | None = None
+        self._pending_created_at: float = 0.0
 
     @property
     def tool_specs(self) -> list[ToolSpec]:
@@ -245,6 +247,11 @@ class Agent:
     def pending_prompt(self) -> str | None:
         """Confirmation prompt currently awaiting user approval, if any."""
         return self._pending.prompt if self._pending else None
+
+    @property
+    def pending_created_at(self) -> float:
+        """Monotonic timestamp when current pending confirmation was created."""
+        return self._pending_created_at
 
     async def start(self) -> None:
         """Fetch Core action schemas and initialize the LLM conversation."""
@@ -263,6 +270,7 @@ class Agent:
         if self._pending is not None:
             pending = self._pending
             self._pending = None
+            self._pending_created_at = 0.0
             if _classify_confirmation(text):
                 params = {**pending.params, "confirm": True}
                 logger.info("Executing confirmed dangerous action: %s", pending.action_name)
@@ -345,6 +353,7 @@ class Agent:
                             label=label,
                             prompt=prompt,
                         )
+                        self._pending_created_at = time.monotonic()
                         tool_results.append(
                             (
                                 tc,

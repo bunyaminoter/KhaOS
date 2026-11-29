@@ -58,7 +58,11 @@ async def test_http_bridge_health_auth_and_ask() -> None:
                 json={"text": "ses seviyesi kaç?"},
             )
             assert ok.status_code == 200
-            assert ok.json() == {"ok": True, "reply": "cevap: ses seviyesi kaç?"}
+            assert ok.json() == {
+                "ok": True,
+                "reply": "cevap: ses seviyesi kaç?",
+                "needs_confirmation": False,
+            }
             assert agent.received == ["ses seviyesi kaç?"]
     finally:
         await bridge.stop()
@@ -153,6 +157,7 @@ async def test_http_bridge_ask_audio_resamples_wav_and_runs_agent() -> None:
                 "ok": True,
                 "transcript": "Spotify'ı aç",
                 "reply": "cevap: Spotify'ı aç",
+                "needs_confirmation": False,
             }
             # 4000 samples at 8kHz resampled to 8000 samples at 16kHz
             assert stt.received_shapes == [(8000, "int16")]

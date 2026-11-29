@@ -168,7 +168,8 @@ class BrainHttpBridge:
                     reply_text=reply,
                     pending=pending_prompt,
                 )
-        return web.json_response({"ok": True, "reply": reply})
+        needs_conf = bool(getattr(self._agent, "has_pending_confirmation", False))
+        return web.json_response({"ok": True, "reply": reply, "needs_confirmation": needs_conf})
 
     async def _handle_ask_audio(self, request: web.Request) -> web.Response:
         provided = request.headers.get("X-KhaOS-Token") or ""
@@ -267,7 +268,15 @@ class BrainHttpBridge:
                     pending=pending_prompt,
                 )
 
-        return web.json_response({"ok": True, "transcript": transcript, "reply": reply})
+        needs_conf = bool(getattr(self._agent, "has_pending_confirmation", False))
+        return web.json_response(
+            {
+                "ok": True,
+                "transcript": transcript,
+                "reply": reply,
+                "needs_confirmation": needs_conf,
+            }
+        )
 
     async def start(self) -> bool:
         """Start the HTTP bridge server; return False (without crashing Brain) on bind failure."""

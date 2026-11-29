@@ -23,6 +23,11 @@ _HALLUCINATIONS = frozenset(
         "abone olmayı unutmayın",
         "beğenmeyi unutmayın",
         "altyazı mk",
+        "altyazı m k",
+        "altyazı",
+        "m k",
+        "bir sonraki videoda görüşmek üzere",
+        "kanalıma abone olmayı unutmayın",
         "thank you for watching",
         "thanks for watching",
         "subscribe",
@@ -33,7 +38,10 @@ _HALLUCINATIONS = frozenset(
 def is_hallucination(text: str) -> bool:
     """Return True if transcript matches a known Whisper silence/YouTube hallucination."""
     normalized = " ".join(re.findall(r"[^\W_]+", turkish_lower(text)))
-    return normalized in _HALLUCINATIONS
+    if normalized in _HALLUCINATIONS:
+        return True
+    compact = normalized.replace(" ", "")
+    return compact in {"altyazımk", "mk"}
 
 
 class WhisperSTT:

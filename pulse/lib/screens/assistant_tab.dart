@@ -71,17 +71,21 @@ class _AssistantTabState extends State<AssistantTab> {
       if (!mounted) return;
       final transcript = res['transcript'] ?? '';
       final reply = res['reply'] ?? 'Tamam.';
+      final confirmTranscript = res['confirmTranscript'] ?? '';
+      final confirmReply = res['confirmReply'] ?? '';
       final usedWatch = res['usedWatchMic'] == 'true';
+      final icon = usedWatch ? '⌚' : '🎤';
       setState(() {
         if (transcript.isNotEmpty) {
-          _messages.add(
-            _ChatEntry(
-              fromUser: true,
-              text: usedWatch ? '⌚ $transcript' : '🎤 $transcript',
-            ),
-          );
+          _messages.add(_ChatEntry(fromUser: true, text: '$icon $transcript'));
         }
         _messages.add(_ChatEntry(fromUser: false, text: reply));
+        if (confirmTranscript.isNotEmpty) {
+          _messages.add(_ChatEntry(fromUser: true, text: '$icon $confirmTranscript'));
+        }
+        if (confirmReply.isNotEmpty) {
+          _messages.add(_ChatEntry(fromUser: false, text: confirmReply));
+        }
       });
     } catch (err) {
       if (!mounted) return;
