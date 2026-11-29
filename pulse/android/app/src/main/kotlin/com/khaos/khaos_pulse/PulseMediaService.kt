@@ -39,6 +39,9 @@ class PulseMediaService : Service() {
             private set
 
         @Volatile
+        var watchVoiceTriggerEnabled: Boolean = true
+
+        @Volatile
         var onCommand: ((String, Map<String, Any>) -> Unit)? = null
 
         @Volatile
@@ -47,7 +50,14 @@ class PulseMediaService : Service() {
         fun updateMetadata(title: String, artist: String, isPlaying: Boolean, volume: Int) {
             activeInstance?.applyMetadata(title, artist, isPlaying, volume)
         }
+
+        fun updateStatusBanner(title: String, artist: String) {
+            val inst = activeInstance ?: return
+            inst.applyMetadata(title, artist, inst.currentPlaying, inst.currentVolume)
+        }
     }
+
+    private var lastPrevTapMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -117,7 +127,14 @@ class PulseMediaService : Service() {
             }
 
             override fun onSkipToPrevious() {
-                onCommand?.invoke("media.previous", emptyMap())
+                val now = System.currentTimeMillis()
+                if (watchVoiceTriggerEnabled && (now - lastPrevTapMs) <= 1800L) {
+                    lastPrevTapMs = 0L
+                    onCommand?.invoke("watch.voice_trigger", emptyMap())
+                } else {
+                    lastPrevTapMs = now
+                    onCommand?.invoke("media.previous", emptyMap())
+                }
             }
 
             override fun onStop() {

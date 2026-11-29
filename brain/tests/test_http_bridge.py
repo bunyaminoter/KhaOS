@@ -99,3 +99,64 @@ async def test_http_bridge_status_tracks_state_and_errors() -> None:
             assert "Test hatası" in body2["errors"][0]["message"]
     finally:
         await bridge.stop()
+
+
+async def test_http_bridge_ask_audio_resamples_wav_and_runs_agent() -> None:
+    import io
+    import wave
+
+    import numpy as np
+
+    class _FakeSTT:
+        def __init__(self) -> None:
+            self.received_shapes: list[tuple[int, str]] = []
+            self.prompts: list[str | None] = []
+
+        async def transcribe(self, audio_int16: np.ndarray, *, initial_prompt: str | None = None) -> str:
+            self.received_shapes.append((int(audio_int16.size), str(audio_int16.dtype)))
+            self.prompts.append(initial_prompt)
+            return "Spotify'ı aç"
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(8000)
+        samples = (np.sin(np.linspace(0, 20, 4000)) * 8000).astype(np.int16)
+        wf.writeframes(samples.tobytes())
+
+    agent = _FakeAgent()
+    stt = _FakeSTT()
+    state = VoiceStateTracker(model="qwen2.5:7b", stt_device="cuda")
+    bridge = BrainHttpBridge(
+        agent,
+        "tok-audio",
+        host="127.0.0.1",
+        port=0,
+        state=state,
+        stt=stt,
+        stt_prompt="Spotify",
+    )
+    assert await bridge.start() is True
+
+    base = f"http://127.0.0.1:{bridge.bound_port}"
+    try:
+        async with httpx.AsyncClient() as client:
+            res = await client.post(
+                f"{base}/ask_audio?source=watch&speak=0",
+                headers={"X-KhaOS-Token": "tok-audio", "Content-Type": "audio/wav"},
+                content=buf.getvalue(),
+            )
+            assert res.status_code == 200
+            body = res.json()
+            assert body == {
+                "ok": True,
+                "transcript": "Spotify'ı aç",
+                "reply": "cevap: Spotify'ı aç",
+            }
+            # 4000 samples at 8kHz resampled to 8000 samples at 16kHz
+            assert stt.received_shapes == [(8000, "int16")]
+            assert stt.prompts == ["Spotify"]
+            assert state.snapshot()["last_user_text"] == "Spotify'ı aç"
+    finally:
+        await bridge.stop()

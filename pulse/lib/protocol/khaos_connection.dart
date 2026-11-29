@@ -21,6 +21,9 @@ class KhaosConnection extends ChangeNotifier {
   PcStatus _status = const PcStatus();
   String? _lastError;
   bool _watchBridgeEnabled = false;
+  bool _watchVoiceBusy = false;
+  String? _lastWatchTranscript;
+  String? _lastWatchReply;
 
   WebSocket? _ws;
   StreamSubscription<dynamic>? _wsSub;
@@ -38,6 +41,9 @@ class KhaosConnection extends ChangeNotifier {
   String? get lastError => _lastError;
   bool get isConnected => _state == ConnectionStateKind.connected;
   bool get watchBridgeEnabled => _watchBridgeEnabled;
+  bool get watchVoiceBusy => _watchVoiceBusy;
+  String? get lastWatchTranscript => _lastWatchTranscript;
+  String? get lastWatchReply => _lastWatchReply;
 
   void updateLocalConfig(ConnectionConfig cfg) {
     _config = cfg;
@@ -45,6 +51,10 @@ class KhaosConnection extends ChangeNotifier {
   }
 
   Future<void> _handleWatchCommand(String action, Map<String, dynamic> params) async {
+    if (action == 'watch.voice_trigger') {
+      unawaited(triggerWatchVoiceCommand());
+      return;
+    }
     if (!isConnected) return;
     try {
       await callAction(action, params);
@@ -307,6 +317,131 @@ class KhaosConnection extends ChangeNotifier {
       return 'Hata: $err';
     } finally {
       client.close(force: true);
+    }
+  }
+
+  Future<Map<String, String>> askBrainAudio(
+    Uint8List wavBytes, {
+    int sampleRate = 16000,
+    String source = 'watch',
+  }) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      final uri = Uri.parse(
+        'http://${_config.host.trim()}:${_config.brainPort}/ask_audio'
+        '?source=$source&speak=1&sample_rate=$sampleRate',
+      );
+      final req = await client.postUrl(uri);
+      req.headers.set('Content-Type', 'audio/wav');
+      req.headers.set('X-KhaOS-Token', _config.token.trim());
+      req.add(wavBytes);
+
+      final resp = await req.close().timeout(const Duration(seconds: 120));
+      final body = await resp.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+
+      if (resp.statusCode == 401) {
+        return {
+          'transcript': '',
+          'reply': 'Yetkilendirme hatası: Core tokenını kontrol edin.',
+        };
+      }
+      if (resp.statusCode >= 400 || decoded['ok'] == false) {
+        return {
+          'transcript': '',
+          'reply': decoded['error']?.toString() ?? 'Brain HTTP ${resp.statusCode} hatası.',
+        };
+      }
+      return {
+        'transcript': decoded['transcript']?.toString() ?? '',
+        'reply': decoded['reply']?.toString() ?? 'Tamam.',
+      };
+    } on SocketException {
+      return {
+        'transcript': '',
+        'reply': "KhaOS Brain'e ulaşılamadı (${_config.brainPort} portu veya KHAOS açık mı?).",
+      };
+    } on TimeoutException {
+      return {'transcript': '', 'reply': 'KhaOS Brain yanıt süresi doldu.'};
+    } catch (err) {
+      return {'transcript': '', 'reply': 'Hata: $err'};
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<Map<String, String>> triggerWatchVoiceCommand() async {
+    if (_watchVoiceBusy) {
+      return {'transcript': '', 'reply': 'Saat sesli komutu zaten sürüyor.', 'usedWatchMic': 'false'};
+    }
+    _watchVoiceBusy = true;
+    notifyListeners();
+
+    try {
+      final capture = await NativeBridge.recordWatchAudio();
+      if (capture == null || capture['wav'] is! Uint8List) {
+        return {'transcript': '', 'reply': 'Saat mikrofonu başlatılamadı.', 'usedWatchMic': 'false'};
+      }
+
+      final wav = capture['wav'] as Uint8List;
+      final sr = (capture['sampleRate'] as num?)?.toInt() ?? 16000;
+      final usedWatchMic = capture['usedWatchMic'] == true;
+      final gotSpeech = capture['gotSpeech'] == true;
+      final devName = capture['deviceName']?.toString() ?? '';
+
+      if (!gotSpeech && wav.lengthInBytes <= 1024) {
+        return {
+          'transcript': '',
+          'reply': 'Konuşma algılanamadı.',
+          'usedWatchMic': usedWatchMic.toString(),
+          'deviceName': devName,
+        };
+      }
+
+      if (_watchBridgeEnabled) {
+        await NativeBridge.updateMediaMetadata(
+          title: '🧠 Düşünüyor...',
+          artist: 'KhaOS Brain',
+          isPlaying: _status.isPlaying,
+          volume: _status.volumeLevel,
+        );
+      }
+
+      final res = await askBrainAudio(
+        wav,
+        sampleRate: sr,
+        source: usedWatchMic ? 'watch' : 'phone_sco',
+      );
+      final transcript = res['transcript'] ?? '';
+      final reply = res['reply'] ?? 'Tamam.';
+      _lastWatchTranscript = transcript;
+      _lastWatchReply = reply;
+
+      if (_watchBridgeEnabled) {
+        await NativeBridge.updateMediaMetadata(
+          title: '🤖 $reply',
+          artist: transcript.isNotEmpty ? '⌚ $transcript' : 'KhaOS Brain',
+          isPlaying: _status.isPlaying,
+          volume: _status.volumeLevel,
+        );
+        unawaited(
+          Future<void>.delayed(const Duration(seconds: 5), () async {
+            await refreshStatus();
+          }),
+        );
+      } else {
+        unawaited(refreshStatus());
+      }
+
+      return {
+        'transcript': transcript,
+        'reply': reply,
+        'usedWatchMic': usedWatchMic.toString(),
+        'deviceName': devName,
+      };
+    } finally {
+      _watchVoiceBusy = false;
+      notifyListeners();
     }
   }
 

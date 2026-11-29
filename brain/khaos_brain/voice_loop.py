@@ -122,7 +122,7 @@ async def run_voice(
     if stt_override is not None:
         stt = stt_override
         if state is not None:
-            state.stt_device = "override"
+            state.stt_device = getattr(stt, "active_device", None) or "override"
     else:
         stt = WhisperSTT(settings)
         print("Whisper modeli hazırlanıyor...", flush=True)

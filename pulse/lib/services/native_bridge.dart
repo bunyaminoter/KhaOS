@@ -84,4 +84,24 @@ class NativeBridge {
       return {};
     }
   }
+
+  static Future<Map<String, dynamic>> getBluetoothWatchInfo() async {
+    try {
+      final raw = await _channel.invokeMapMethod<dynamic, dynamic>('getBluetoothWatchInfo');
+      if (raw == null) return {'connected': false, 'name': ''};
+      return Map<String, dynamic>.from(raw);
+    } on MissingPluginException {
+      return {'connected': false, 'name': ''};
+    }
+  }
+
+  static Future<Map<String, dynamic>?> recordWatchAudio() async {
+    try {
+      final raw = await _channel.invokeMapMethod<dynamic, dynamic>('recordWatchAudio');
+      if (raw == null) return null;
+      return Map<String, dynamic>.from(raw);
+    } on MissingPluginException {
+      return null;
+    }
+  }
 }

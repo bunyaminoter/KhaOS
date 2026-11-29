@@ -115,6 +115,7 @@ async def _run_async(args: argparse.Namespace, settings: BrainSettings) -> int:
             await _run_text_repl(agent, tts)
             return 0
 
+        from khaos_brain.audio.stt import WhisperSTT
         from khaos_brain.http_bridge import BrainHttpBridge
         from khaos_brain.voice_loop import run_voice
 
@@ -122,6 +123,14 @@ async def _run_async(args: argparse.Namespace, settings: BrainSettings) -> int:
             settings.ollama_model if settings.provider == "ollama" else settings.gemini_model
         )
         voice_state = VoiceStateTracker(model=model_name)
+
+        stt = WhisperSTT(settings)
+        print("Whisper modeli hazırlanıyor...", flush=True)
+        await asyncio.to_thread(stt.warmup)
+        print(f"STT hazır (cihaz={stt.active_device}).", flush=True)
+        voice_state.stt_device = stt.active_device or ""
+
+        tts = _make_tts(settings, enabled=not args.no_tts)
 
         bridge: BrainHttpBridge | None = None
         if settings.bridge_enabled:
@@ -131,10 +140,12 @@ async def _run_async(args: argparse.Namespace, settings: BrainSettings) -> int:
                 host=settings.bridge_host,
                 port=settings.bridge_port,
                 state=voice_state,
+                stt=stt,
+                tts=tts,
+                stt_prompt=settings.stt_command_prompt or None,
             )
             await bridge.start()
 
-        tts = _make_tts(settings, enabled=not args.no_tts)
         try:
             await run_voice(
                 agent,
@@ -142,6 +153,7 @@ async def _run_async(args: argparse.Namespace, settings: BrainSettings) -> int:
                 use_wake=not args.no_wake,
                 use_ptt=not args.no_ptt,
                 tts=tts,
+                stt_override=stt,
                 state=voice_state,
             )
         finally:
