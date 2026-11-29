@@ -44,10 +44,11 @@ async def test_core_client_connect_list_and_call(tmp_config_dir) -> None:
         async with CoreClient(ws_url, token) as client:
             assert client.session is not None
             actions = await client.list_actions()
-            assert len(actions) == 41
+            assert len(actions) == 42
             names = {a["name"] for a in actions}
             assert "volume.set" in names
             assert "web.search" in names
+            assert "web.youtube_play" in names
             assert "window.focus" in names
             assert "clipboard.get" in names
             assert "whatsapp.send_message" in names

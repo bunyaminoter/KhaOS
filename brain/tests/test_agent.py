@@ -292,3 +292,61 @@ async def test_agent_pending_wake_override_and_zero_closed_count(sample_schemas)
     closed_reply = await agent.handle("Evet.")
     assert closed_reply == "whatsapp açık görünmüyor."
     assert core.calls == [("apps.close", {"name": "whatsapp", "confirm": True})]
+
+
+async def test_agent_blocks_hallucinated_youtube_url_and_redirects_to_youtube_play(
+    sample_schemas,
+) -> None:
+    web_schemas = [
+        *sample_schemas,
+        {
+            "name": "web.open_url",
+            "description": "Open URL.",
+            "dangerous": False,
+            "params_schema": {
+                "type": "object",
+                "properties": {"url": {"type": "string"}},
+                "required": ["url"],
+            },
+        },
+        {
+            "name": "web.youtube_play",
+            "description": "Play video on YouTube.",
+            "dangerous": False,
+            "params_schema": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        },
+    ]
+    core = FakeCoreBridge(web_schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="1",
+                        name="web__open_url",
+                        arguments={"url": "https://www.youtube.com/watch?v=4p5x4k2a68M"},
+                    )
+                ]
+            ),
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="2",
+                        name="web__youtube_play",
+                        arguments={"query": "seni dert etmeler"},
+                    )
+                ]
+            ),
+            LLMResponse(text="Seni Dert Etmeler açıldı."),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    reply = await agent.handle("YouTube'da seni dert etmeler şarkısını aç")
+    assert reply == "Seni Dert Etmeler açıldı."
+    assert core.calls == [("web.youtube_play", {"query": "seni dert etmeler"})]

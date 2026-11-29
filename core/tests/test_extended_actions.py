@@ -22,6 +22,14 @@ async def test_web_open_url_and_search(registry: ActionRegistry, fake_ctx: Actio
     assert not bad.ok
     assert bad.error and bad.error.code == "invalid_params"
 
+    bad_yt = await registry.dispatch(
+        fake_ctx,
+        "web.open_url",
+        {"url": "https://www.youtube.com/watch?v=QZgkx8141g"},
+    )
+    assert not bad_yt.ok
+    assert bad_yt.error and bad_yt.error.code == "invalid_params"
+
     ok_domain = await registry.dispatch(fake_ctx, "web.open_url", {"url": "youtube.com"})
     assert ok_domain.ok
     assert ok_domain.data["opened"] == "https://youtube.com"
@@ -74,3 +82,25 @@ async def test_clipboard_and_screenshot(registry: ActionRegistry, fake_ctx: Acti
 
     shot_res = await registry.dispatch(fake_ctx, "system.screenshot")
     assert shot_res.ok and ("hotkey", (["win", "print_screen"],)) in fake_ctx.input.calls
+
+
+async def test_web_youtube_play_direct_and_fallback(
+    registry: ActionRegistry,
+    fake_ctx: ActionContext,
+    monkeypatch,
+) -> None:
+    from khaos_core.actions import web as web_mod
+
+    monkeypatch.setattr(web_mod, "_find_first_youtube_video", lambda q: "h5oHhGlWKf0")
+    direct = await registry.dispatch(fake_ctx, "web.youtube_play", {"query": "seni dert etmeler"})
+    assert direct.ok
+    assert direct.data["video_id"] == "h5oHhGlWKf0"
+    assert direct.data["method"] == "direct_video"
+    assert direct.data["opened"] == "https://www.youtube.com/watch?v=h5oHhGlWKf0"
+
+    monkeypatch.setattr(web_mod, "_find_first_youtube_video", lambda q: None)
+    fallback = await registry.dispatch(fake_ctx, "web.youtube_play", {"query": "seni dert etmeler"})
+    assert fallback.ok
+    assert fallback.data["video_id"] is None
+    assert fallback.data["method"] == "search_fallback"
+    assert "youtube.com/results?search_query=" in fallback.data["opened"]

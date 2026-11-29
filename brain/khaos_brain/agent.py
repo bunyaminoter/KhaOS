@@ -18,7 +18,8 @@ SYSTEM_PROMPT = (
     "Yanıtların sesli okunacak: kısa (1-2 cümle), Türkçe veya kullanıcının dilinde, markdown veya emoji kullanma. "
     "Bilgisayarda işlem gerektiren her istekte araçları kullan, sonuç uydurma. "
     "Uygulama açmak için apps__open (listeyi görmek için apps__list), web siteleri için web__open_url, "
-    "YouTube/Google/Spotify/Wikipedia araması için web__search, pencere değiştirmek için window__focus, "
+    "YouTube'da şarkı veya video çalmak/açmak için KESİNLİKLE web__youtube_play kullan; asla youtube.com/watch?v=... linki uydurup web__open_url çağırma. "
+    "Google/Spotify/Wikipedia araması için web__search, pencere değiştirmek için window__focus, "
     "ekran görüntüsü almak için system__screenshot, pano için clipboard__get/clipboard__set ve "
     "WhatsApp mesajı göndermek için whatsapp__send_message (rehber için whatsapp__contacts_list / whatsapp__contact_save) kullan. "
     "Uygun araç yoksa veya komut anlaşılmadıysa asla başka uygulama açma ya da sonuç uydurma; kısaca bunu yapamayacağını veya tekrar etmesini söyle. "
@@ -79,6 +80,24 @@ def _classify_confirmation(text: str) -> bool:
     if tokens & _REJECTION_WORDS:
         return False
     return bool(tokens & _APPROVAL_WORDS)
+
+
+def _is_hallucinated_youtube_url(url: str, user_text: str) -> bool:
+    """Detect fabricated youtube.com/watch or youtu.be URLs not supplied by the user."""
+    lower_url = url.strip().lower()
+    if not (
+        "youtube.com/watch" in lower_url
+        or "youtu.be/" in lower_url
+        or "youtube.com/shorts/" in lower_url
+    ):
+        return False
+    lower_user = user_text.lower()
+    if lower_url in lower_user:
+        return False
+    m = re.search(r"(?:[?&]v=|youtu\.be/|/shorts/)([A-Za-z0-9_-]{6,15})", url)
+    if m and m.group(1).lower() in lower_user:
+        return False
+    return True
 
 
 class Agent:
@@ -210,6 +229,24 @@ class Agent:
                         )
                         pending_prompt = prompt
                         break
+
+                    if spec.action_name == "web.open_url" and _is_hallucinated_youtube_url(
+                        str(args.get("url") or ""), text
+                    ):
+                        logger.warning("Blocked hallucinated YouTube URL from LLM: %s", args.get("url"))
+                        tool_results.append(
+                            (
+                                tc,
+                                {
+                                    "ok": False,
+                                    "error": {
+                                        "code": "invalid_params",
+                                        "message": "YouTube video linki uyduramazsın. Şarkı veya video açmak için web__youtube_play(query=...) aracını kullan.",
+                                    },
+                                },
+                            )
+                        )
+                        continue
 
                     result = await self._core.call(spec.action_name, args)
                     tool_results.append((tc, result))
