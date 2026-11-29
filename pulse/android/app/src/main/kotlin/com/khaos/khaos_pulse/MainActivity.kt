@@ -289,34 +289,45 @@ class MainActivity : FlutterActivity() {
 
             try {
                 PulseMediaService.pauseKeepAliveAudio()
-                PulseMediaService.updateStatusBanner("⌚ Dinliyor...", "Saate konuşun")
-                audioMgr.mode = AudioManager.MODE_IN_COMMUNICATION
 
                 val targetDev = findBluetoothScoDevice(audioMgr)
+                val scoInputHint = findBluetoothScoInput(audioMgr)
+                val hasRealSco = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    audioMgr.availableCommunicationDevices.any {
+                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                    }) || (scoInputHint != null)
+
                 val devName = targetDev?.productName?.toString() ?: ""
                 var usedWatchMic = false
 
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    if (targetDev != null && audioMgr.setCommunicationDevice(targetDev)) {
-                        scoCommSet = true
-                        val deadline = System.currentTimeMillis() + 2200L
-                        while (System.currentTimeMillis() < deadline) {
-                            val active = audioMgr.communicationDevice
-                            if (active?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
-                                usedWatchMic = true
-                                break
+                if (hasRealSco) {
+                    PulseMediaService.updateStatusBanner("⌚ Dinliyor...", "Saate konuşun")
+                    audioMgr.mode = AudioManager.MODE_IN_COMMUNICATION
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        if (targetDev != null && audioMgr.setCommunicationDevice(targetDev)) {
+                            scoCommSet = true
+                            val deadline = System.currentTimeMillis() + 2200L
+                            while (System.currentTimeMillis() < deadline) {
+                                val active = audioMgr.communicationDevice
+                                if (active?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                                    usedWatchMic = true
+                                    break
+                                }
+                                Thread.sleep(100)
                             }
-                            Thread.sleep(100)
                         }
+                    } else if (targetDev != null) {
+                        @Suppress("DEPRECATION")
+                        audioMgr.startBluetoothSco()
+                        @Suppress("DEPRECATION")
+                        audioMgr.isBluetoothScoOn = true
+                        scoLegacyStarted = true
+                        usedWatchMic = true
+                        Thread.sleep(800)
                     }
-                } else if (targetDev != null) {
-                    @Suppress("DEPRECATION")
-                    audioMgr.startBluetoothSco()
-                    @Suppress("DEPRECATION")
-                    audioMgr.isBluetoothScoOn = true
-                    scoLegacyStarted = true
-                    usedWatchMic = true
-                    Thread.sleep(800)
+                } else {
+                    PulseMediaService.updateStatusBanner("🎤 Dinliyor...", "Konuşun")
+                    audioMgr.mode = AudioManager.MODE_NORMAL
                 }
 
                 var sampleRate = 16000
@@ -334,8 +345,13 @@ class MainActivity : FlutterActivity() {
                     )
                 }
                 val bufSize = maxOf(minBuf * 2, (sampleRate * 2) / 5)
+                val primarySource = if (usedWatchMic) {
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                } else {
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION
+                }
                 recorder = AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    primarySource,
                     sampleRate,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
@@ -343,12 +359,12 @@ class MainActivity : FlutterActivity() {
                 )
                 if (recorder.state != AudioRecord.STATE_INITIALIZED) {
                     recorder.release()
-                    sampleRate = 8000
+                    sampleRate = 16000
                     val fallbackMin = AudioRecord.getMinBufferSize(
                         sampleRate,
                         AudioFormat.CHANNEL_IN_MONO,
                         AudioFormat.ENCODING_PCM_16BIT
-                    ).coerceAtLeast(1600)
+                    ).coerceAtLeast(3200)
                     recorder = AudioRecord(
                         MediaRecorder.AudioSource.MIC,
                         sampleRate,
@@ -358,10 +374,12 @@ class MainActivity : FlutterActivity() {
                     )
                 }
 
-                val scoInput = findBluetoothScoInput(audioMgr)
-                if (scoInput != null) {
-                    recorder.preferredDevice = scoInput
-                    usedWatchMic = true
+                if (hasRealSco) {
+                    val scoInput = findBluetoothScoInput(audioMgr)
+                    if (scoInput != null) {
+                        recorder.preferredDevice = scoInput
+                        usedWatchMic = true
+                    }
                 }
 
                 val pcmOut = ByteArrayOutputStream()

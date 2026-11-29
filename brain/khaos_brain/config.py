@@ -67,6 +67,7 @@ class BrainSettings(BaseModel):
     stt_compute_type: str = "float16"
     stt_beam_size: int = 3
     stt_command_prompt: str = (
+        "WhatsApp'tan mesaj gönder, YouTube'da şarkı aç, müziği durdur, uygulamayı kapat, sesi ayarla. "
         "WhatsApp, YouTube, Discord, Spotify, Steam, Chrome, Opera, Edge, "
         "VS Code, Valorant, Riot, Epic Games, Wikipedia, Google, VLC, Terminal, "
         "Paint, Word, Excel, KhaOS."

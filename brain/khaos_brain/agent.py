@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -26,7 +27,8 @@ SYSTEM_PROMPT = (
     "WhatsApp mesajı göndermek için whatsapp__send_message (rehber için whatsapp__contacts_list / whatsapp__contact_save) kullan. "
     "Müzik/video durdurmak, duraklatmak veya devam ettirmek için media__stop veya media__play_pause aracını çağır; asla araç adını düz metin olarak yazma. "
     "Uygun araç yoksa veya komut anlaşılmadıysa asla başka uygulama açma ya da sonuç uydurma; kısaca bunu yapamayacağını veya tekrar etmesini söyle. "
-    "Kullanıcı bir işlem istediğinde (ör. WhatsApp mesajı gönderme, uygulama/bilgisayar kapatma) asla kendin metinle onay isteme veya ne yapacağını anlatma; her zaman doğrudan ilgili aracı çağır, onay akışını sistem otomatik yönetir."
+    "Kullanıcı bir işlem istediğinde (ör. WhatsApp mesajı gönderme, uygulama/bilgisayar kapatma) asla kendin metinle onay isteme veya ne yapacağını anlatma; her zaman doğrudan ilgili aracı çağır, onay akışını sistem otomatik yönetir. "
+    "Araçları mutlaka function/tool call olarak çağır; yanıt metnine asla JSON veya araç adı yazma."
 )
 
 _APPROVAL_WORDS = frozenset({"evet", "onay", "onaylıyorum", "onayla", "tamam", "olur", "yap", "gönder"})
@@ -103,22 +105,77 @@ def _is_hallucinated_youtube_url(url: str, user_text: str) -> bool:
     return True
 
 
+def _resolve_spec_name(
+    raw_name: str,
+    specs_by_encoded: dict[str, ToolSpec],
+) -> tuple[str, ToolSpec] | None:
+    cleaned = raw_name.strip().strip("`\"'")
+    for candidate in (cleaned, cleaned.replace(".", "__")):
+        if candidate in specs_by_encoded:
+            return candidate, specs_by_encoded[candidate]
+    return None
+
+
 def _parse_text_tool_call(
     text: str,
     specs_by_encoded: dict[str, ToolSpec],
 ) -> ToolCall | None:
-    """Recover a no-arg tool call when the LLM emits a bare tool name as text."""
-    candidate = text.strip().strip("`").strip()
+    """Recover tool calls when the LLM emits a bare name, 'tool {json}', or JSON envelope as text."""
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        stripped = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", stripped)
+        stripped = re.sub(r"\s*```$", "", stripped).strip()
+
+    # Pattern A: {"name": "...", "arguments": {...}}
+    if stripped.startswith("{") and stripped.endswith("}"):
+        try:
+            obj = json.loads(stripped)
+        except json.JSONDecodeError:
+            obj = None
+        if isinstance(obj, dict) and isinstance(obj.get("name"), str):
+            resolved = _resolve_spec_name(obj["name"], specs_by_encoded)
+            if resolved is not None:
+                spec_name, spec = resolved
+                raw_args = obj.get("arguments")
+                args = dict(raw_args) if isinstance(raw_args, dict) else {}
+                required = spec.parameters.get("required") or []
+                if all(req in args for req in required):
+                    return ToolCall(id="text-fallback-0", name=spec_name, arguments=args)
+
+    # Pattern B: tool_name {...} or tool_name({...})
+    match = re.match(
+        r"^`?([A-Za-z0-9_.-]+)`?\s*(?:\(\s*(\{.*\})\s*\)|(\{.*\}))\s*;?$",
+        stripped,
+        re.DOTALL,
+    )
+    if match:
+        raw_name = match.group(1)
+        json_str = match.group(2) or match.group(3)
+        resolved = _resolve_spec_name(raw_name, specs_by_encoded)
+        if resolved is not None and json_str:
+            spec_name, spec = resolved
+            try:
+                parsed = json.loads(json_str)
+            except json.JSONDecodeError:
+                parsed = None
+            if isinstance(parsed, dict):
+                required = spec.parameters.get("required") or []
+                if all(req in parsed for req in required):
+                    return ToolCall(id="text-fallback-0", name=spec_name, arguments=parsed)
+
+    # Pattern C: bare no-arg tool name (e.g. media__stop or media__stop())
+    candidate = stripped.strip("`").strip()
     if candidate.endswith("()"):
         candidate = candidate[:-2].strip()
     candidate = candidate.rstrip(".:;!")
-    spec = specs_by_encoded.get(candidate)
-    if spec is None:
+    resolved = _resolve_spec_name(candidate, specs_by_encoded)
+    if resolved is None:
         return None
+    spec_name, spec = resolved
     required = spec.parameters.get("required") or []
     if required:
         return None
-    return ToolCall(id="text-fallback-0", name=candidate, arguments={})
+    return ToolCall(id="text-fallback-0", name=spec_name, arguments={})
 
 
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(https?://[^)]+\)", re.IGNORECASE)
@@ -142,7 +199,7 @@ def clean_spoken_reply(text: str) -> str:
     """Keep spoken TTS replies short by removing URLs, markdown, and trailing filler."""
     cleaned = _MD_LINK_RE.sub("", text)
     cleaned = _BARE_URL_RE.sub("", cleaned)
-    cleaned = re.sub(r"[`*_#]+", "", cleaned)
+    cleaned = re.sub(r"[`*#]+", "", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
 
     raw_parts = re.split(r"(?<=[.!?])\s+", cleaned)

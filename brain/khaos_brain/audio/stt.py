@@ -81,6 +81,7 @@ class WhisperSTT:
         self,
         audio_int16: np.ndarray,
         initial_prompt: str | None = None,
+        vad_filter: bool = True,
     ) -> str:
         self.warmup()
         with self._lock:
@@ -92,7 +93,7 @@ class WhisperSTT:
             kwargs: dict[str, Any] = {
                 "language": None if lang in {"", "auto"} else lang,
                 "beam_size": self._settings.stt_beam_size,
-                "vad_filter": True,
+                "vad_filter": vad_filter,
                 "condition_on_previous_text": False,
                 "no_speech_threshold": 0.65,
             }
@@ -110,6 +111,12 @@ class WhisperSTT:
         audio_int16: np.ndarray,
         *,
         initial_prompt: str | None = None,
+        vad_filter: bool = True,
     ) -> str:
         """Transcribe int16 16 kHz audio to text on a worker thread."""
-        return await asyncio.to_thread(self._transcribe_sync, audio_int16, initial_prompt)
+        return await asyncio.to_thread(
+            self._transcribe_sync,
+            audio_int16,
+            initial_prompt,
+            vad_filter,
+        )

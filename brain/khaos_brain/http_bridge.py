@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import io
 import logging
 import secrets
@@ -60,7 +61,17 @@ def decode_audio_to_16k_int16(raw: bytes, fallback_sr: int = 16000) -> np.ndarra
         src_x = np.linspace(0.0, 1.0, samples.size, endpoint=False)
         dst_x = np.linspace(0.0, 1.0, target_len, endpoint=False)
         resampled = np.interp(dst_x, src_x, samples.astype(np.float32))
-        samples = np.clip(np.round(resampled), -32768, 32767).astype(np.int16)
+        f32 = resampled
+    else:
+        f32 = samples.astype(np.float32)
+
+    if f32.size > 0:
+        f32 = f32 - float(np.mean(f32))
+        peak = float(np.max(np.abs(f32)))
+        if 120.0 < peak < 20000.0:
+            gain = min(8.0, 22000.0 / peak)
+            f32 = f32 * gain
+        samples = np.clip(np.round(f32), -32768, 32767).astype(np.int16)
 
     return np.ascontiguousarray(samples, dtype=np.int16)
 
@@ -205,8 +216,11 @@ class BrainHttpBridge:
                 self._state.add_event("wake", "Saat mikrofonundan ses alındı")
                 self._state.set_phase("listening", detail="Saat sesi çözülüyor...")
 
+            transcribe_kwargs: dict[str, Any] = {"initial_prompt": self._stt_prompt}
+            if "vad_filter" in inspect.signature(self._stt.transcribe).parameters:
+                transcribe_kwargs["vad_filter"] = False
             transcript = (
-                await self._stt.transcribe(audio, initial_prompt=self._stt_prompt)
+                await self._stt.transcribe(audio, **transcribe_kwargs)
             ).strip()
             if not transcript:
                 if self._state is not None:

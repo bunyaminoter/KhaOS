@@ -160,3 +160,28 @@ async def test_http_bridge_ask_audio_resamples_wav_and_runs_agent() -> None:
             assert state.snapshot()["last_user_text"] == "Spotify'ı aç"
     finally:
         await bridge.stop()
+
+
+def test_decode_audio_normalizes_quiet_clip() -> None:
+    import io
+    import wave
+
+    import numpy as np
+
+    from khaos_brain.http_bridge import decode_audio_to_16k_int16
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(8000)
+        # Quiet peak (~1000) + DC offset (+300)
+        quiet = (np.sin(np.linspace(0, 20, 2000)) * 1000 + 300).astype(np.int16)
+        wf.writeframes(quiet.tobytes())
+
+    out = decode_audio_to_16k_int16(buf.getvalue())
+    assert out.dtype == np.int16
+    assert out.size == 4000
+    # Gain capped at 8x -> peak ~8000 (much louder than 1000) and near zero mean
+    assert int(np.max(np.abs(out))) >= 7000
+    assert abs(float(np.mean(out))) < 50.0
