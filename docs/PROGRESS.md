@@ -10,7 +10,7 @@
 - [x] `pyproject.toml` ve `khaos-core` paket iskeleti (`winrt-*` `[media]` extra dahil kuruldu)
 - [x] `config.py` (`%APPDATA%\KhaOS\config.json`, `KHAOS_CONFIG_DIR`, otomatik güvenli token)
 - [x] `backends/` soyutlama katmanı (`input_pynput` Win32 `SendInput` relative move, `audio_pycaw` tek COM thread, `media_winrt`, `system_win`, `fake`)
-- [x] `actions/` kayıt defteri ve 10 modül (`media`, `volume`, `mouse`, `keyboard`, `apps`, `system`, `web`, `window`, `clipboard`, `whatsapp` — toplam 41 aksiyon, 18 varsayılan uygulama alias'ı, hibrit WhatsApp rehber senkronizasyonu + arama fallback)
+- [x] `actions/` kayıt defteri ve 10 modül (`media`, `volume`, `mouse`, `keyboard`, `apps`, `system`, `web`, `window`, `clipboard`, `whatsapp` — toplam 41 aksiyon, 18 varsayılan uygulama alias'ı, WhatsApp rehber senkronizasyonu ve doğrulamalı gönderim)
 - [x] `server/` (`protocol.py`, `sessions.py`, `ws.py`, `udp.py`, `app.py`)
 - [x] `scripts/cli_client.py`
 - [x] Unit testler (`pytest`: 37/37 geçti) ve canlı duman testi (`/health`, `/status`, `--list`, `volume.get`, `system.stats`, `media.now_playing` Spotify verisiyle doğrulandı)

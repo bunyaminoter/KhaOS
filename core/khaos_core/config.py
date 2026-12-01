@@ -85,7 +85,7 @@ def load_settings(path: Path | None = None) -> Settings:
         save_settings(settings, target)
         return settings
 
-    raw = json.loads(target.read_text(encoding="utf-8"))
+    raw = json.loads(target.read_text(encoding="utf-8-sig"))
     needs_save = not raw.get("token")
     settings = Settings.model_validate(raw)
     if needs_save:

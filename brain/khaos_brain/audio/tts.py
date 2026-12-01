@@ -129,9 +129,11 @@ class EdgeTTS:
         async for item in communicate.stream():
             if item.get("type") == "audio":
                 chunks.extend(item["data"])
+        if not chunks:
+            raise RuntimeError("No audio was received from EdgeTTS")
         return bytes(chunks)
 
-    async def synthesize_mp3(self, text: str, *, retries: int = 2) -> bytes:
+    async def synthesize_mp3(self, text: str, *, retries: int = 3) -> bytes:
         """Synthesize text into MP3 bytes using edge-tts, retrying transient errors."""
         last_exc: Exception | None = None
         for attempt in range(max(1, retries)):

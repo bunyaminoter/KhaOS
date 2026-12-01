@@ -205,6 +205,8 @@ def main(argv: list[str] | None = None) -> None:
         handlers=handlers,
         force=True,
     )
+    for noisy_logger in ("faster_whisper", "httpx", "httpx2", "httpcore", "comtypes"):
+        logging.getLogger(noisy_logger).setLevel(logging.WARNING)
     logging.getLogger(__name__).debug("Starting KhaOS Brain v%s", __version__)
 
     try:

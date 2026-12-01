@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import urllib.request
 from typing import Any, Literal
@@ -14,8 +15,7 @@ from khaos_core.actions.registry import ActionParams, action
 
 SearchEngine = Literal["google", "youtube", "spotify", "wikipedia"]
 _YT_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
-_YT_RENDERER_ID_RE = re.compile(r'"videoRenderer"\s*:\s*\{\s*"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"')
-_YT_ANY_ID_RE = re.compile(r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"')
+_YT_GENERIC_WORDS = {"youtube", "video", "videoyu", "şarkı", "şarkısını", "müzik", "aç", "çal", "oynat"}
 
 
 class OpenUrlParams(ActionParams):
@@ -53,15 +53,63 @@ def _normalize_http_url(raw_url: str) -> str:
         raise ValueError(f"Only http/https URLs are allowed: {raw_url!r}")
 
     host = (parsed.hostname or "").lower()
-    if host.endswith("youtube.com") and parsed.path.rstrip("/") == "/watch":
+    if (host == "youtube.com" or host.endswith(".youtube.com")) and parsed.path.rstrip("/") == "/watch":
         vid = (parse_qs(parsed.query).get("v") or [""])[0]
         if not _YT_VIDEO_ID_RE.match(vid):
             raise ValueError("Geçersiz YouTube video linki; şarkı veya video açmak için web.youtube_play kullanın.")
     return candidate
 
 
+def _youtube_video_from_html(html: str, query: str) -> str | None:
+    """Only select a normal search result whose visible title matches the query."""
+    marker = re.search(r"(?:var\s+ytInitialData\s*=|window\[\"ytInitialData\"\]\s*=)\s*", html)
+    if marker is None:
+        return None
+    try:
+        data, _ = json.JSONDecoder().raw_decode(html[marker.end():])
+    except (ValueError, TypeError):
+        return None
+    query_words = [w for w in re.findall(r"\w+", query.casefold()) if len(w) > 2 and w not in _YT_GENERIC_WORDS]
+    if not query_words:
+        return None
+
+    def visit(node: Any):
+        if isinstance(node, dict):
+            renderer = node.get("videoRenderer")
+            if isinstance(renderer, dict):
+                yield renderer
+            for value in node.values():
+                yield from visit(value)
+        elif isinstance(node, list):
+            for value in node:
+                yield from visit(value)
+
+    for renderer in visit(data):
+        video_id = renderer.get("videoId")
+        title = " ".join(
+            str(run.get("text") or "") for run in (renderer.get("title", {}).get("runs") or [])
+            if isinstance(run, dict)
+        )
+        title_words = set(re.findall(r"\w+", title.casefold()))
+        title_compact = "".join(re.findall(r"\w+", title.casefold()))
+        navigation = renderer.get("navigationEndpoint") or {}
+        target_url = str((navigation.get("commandMetadata") or {}).get("webCommandMetadata", {}).get("url") or "")
+        matched_words = sum(
+            (w in title_words or (len(w) >= 4 and w in title_compact))
+            for w in query_words
+        )
+        if (
+            isinstance(video_id, str)
+            and _YT_VIDEO_ID_RE.fullmatch(video_id)
+            and "/shorts/" not in target_url
+            and matched_words >= max(1, (len(query_words) + 1) // 2)
+        ):
+            return video_id
+    return None
+
+
 def _find_first_youtube_video(query: str, *, timeout_s: float = 5.0) -> str | None:
-    """Fetch YouTube search results page and extract the top real 11-char videoId."""
+    """Fetch YouTube search results and select only a title matching normal video."""
     search_url = f"https://www.youtube.com/results?search_query={quote_plus(query)}"
     req = urllib.request.Request(
         search_url,
@@ -76,11 +124,7 @@ def _find_first_youtube_video(query: str, *, timeout_s: float = 5.0) -> str | No
     except Exception:
         return None
 
-    m = _YT_RENDERER_ID_RE.search(html)
-    if m:
-        return m.group(1)
-    m2 = _YT_ANY_ID_RE.search(html)
-    return m2.group(1) if m2 else None
+    return _youtube_video_from_html(html, query)
 
 
 @action(
@@ -100,8 +144,8 @@ def web_open_url(ctx: ActionContext, params: OpenUrlParams) -> dict[str, Any]:
 )
 def web_youtube_play(ctx: ActionContext, params: YouTubePlayParams) -> dict[str, Any]:
     query = params.query.strip()
-    if not query:
-        raise ValueError("Search query cannot be empty")
+    if not query or not [w for w in re.findall(r"\w+", query.casefold()) if len(w) > 2 and w not in _YT_GENERIC_WORDS]:
+        raise ValueError("Video adı belirtilmedi; hangi videoyu açmamı istediğini söyle.")
     video_id = _find_first_youtube_video(query)
     if video_id:
         url = f"https://www.youtube.com/watch?v={video_id}"
@@ -112,13 +156,37 @@ def web_youtube_play(ctx: ActionContext, params: YouTubePlayParams) -> dict[str,
     return {**res, "query": query, "video_id": None, "method": "search_fallback"}
 
 
+def _clean_search_query(raw_query: str) -> str:
+    """Strip spoken wrapper prefixes/suffixes ('Google'da ... araştır/araçtır') from search query."""
+    q = raw_query.strip().strip("\"'“”‘’")
+    if not q:
+        return ""
+    q = re.sub(
+        r"^(?:google|gugıl|wikipedia|vikipedi)(?:['’]?(?:da|de|ta|te|a|e|dan|den|tan|ten))?\s+",
+        "",
+        q,
+        flags=re.IGNORECASE,
+    )
+    stripped_end = re.sub(
+        r"\s+(?:(?:diye\s+)?(?:araştırır|aratır|arar|bakar|yazar)\s+m[ıiuü]s[ıiuü]n(?:\s+lütfen)?|"
+        r"(?:diye\s+)?(?:araştır|araçtır|araştırın|araştırsana|arat|aratın|aratsana|ara|arayın|arasana|yaz|yazın|yazsana)(?:\s+lütfen)?)"
+        r"[\s.!?]*$",
+        "",
+        q,
+        flags=re.IGNORECASE,
+    ).strip(" ,.!?:;\"'")
+    if stripped_end:
+        q = stripped_end
+    return q.strip(" ,.!?:;\"'")
+
+
 @action(
     "web.search",
     "Search on Google, YouTube, Spotify, or Wikipedia in the browser.",
     WebSearchParams,
 )
 def web_search(ctx: ActionContext, params: WebSearchParams) -> dict[str, Any]:
-    query = params.query.strip()
+    query = _clean_search_query(params.query) if params.engine in {"google", "wikipedia"} else params.query.strip()
     if not query:
         raise ValueError("Search query cannot be empty")
 

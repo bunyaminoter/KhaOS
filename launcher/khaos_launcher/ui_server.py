@@ -20,7 +20,12 @@ from typing import Any
 from khaos_launcher.manager import ServiceManager
 from khaos_launcher.paths import get_logs_dir, read_brain_bridge_port, read_core_token
 from khaos_launcher.startup import disable_startup, enable_startup, is_startup_enabled
-from khaos_launcher.telemetry import TelemetryCollector, parse_log_entries, read_core_config
+from khaos_launcher.telemetry import (
+    TelemetryCollector,
+    mark_errors_cleared,
+    parse_log_entries,
+    read_core_config,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -230,9 +235,8 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/action/clear_errors":
-            err_file = get_logs_dir() / "errors.log"
             try:
-                err_file.write_text("", encoding="utf-8")
+                mark_errors_cleared()
             except OSError as exc:
                 self._send_json(500, {"ok": False, "error": str(exc)})
                 return

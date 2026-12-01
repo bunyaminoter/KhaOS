@@ -23,6 +23,10 @@ class FakeCoreBridge:
     async def call(self, name: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         payload = dict(params or {})
         self.calls.append((name, payload))
+        if name == "whatsapp.send_message":
+            return {"ok": True, "data": {"sent": True, "verified": True}}
+        if name == "web.youtube_play":
+            return {"ok": True, "data": {"method": "direct_video"}}
         return {"ok": True, "data": {"called": name, **payload}}
 
 
@@ -126,7 +130,7 @@ async def test_agent_unknown_tool_reports_error_to_llm(sample_schemas) -> None:
     await agent.start()
 
     reply = await agent.handle("bunu yap")
-    assert reply == "Böyle bir aracım yok."
+    assert reply == "İşlem başarısız oldu: Unknown action: nonexistent.do"
     assert core.calls == []
     recorded_result = provider.recorded_tool_results[0][0][1]
     assert recorded_result["ok"] is False
@@ -348,7 +352,7 @@ async def test_agent_blocks_hallucinated_youtube_url_and_redirects_to_youtube_pl
     await agent.start()
 
     reply = await agent.handle("YouTube'da seni dert etmeler şarkısını aç")
-    assert reply == "Seni Dert Etmeler açıldı."
+    assert reply == "Video bağlantısı açıldı."
     assert core.calls == [("web.youtube_play", {"query": "seni dert etmeler"})]
 
 
@@ -466,7 +470,7 @@ async def test_agent_recovers_parameterized_text_tool_calls(sample_schemas) -> N
     agent3 = Agent(core3, prov3, BrainSettings(provider="fake"))
     await agent3.start()
     yt_reply = await agent3.handle("YouTube'da seni dert etmeler aç")
-    assert yt_reply == "Müzik açıldı."
+    assert yt_reply == "Video bağlantısı açıldı."
     assert core3.calls == [("web.youtube_play", {"query": "seni dert etmeler"})]
 
 
@@ -536,7 +540,7 @@ async def test_agent_clears_history_between_commands_by_default(sample_schemas) 
     await agent.start()
 
     reply = await agent.handle("Ses kaç?")
-    assert reply == "Ses yüzde 50."
+    assert reply == "İşlem başarısız oldu: Unknown action: volume.get"
     assert provider.conversations[0].trim_calls == [0]
 
 
@@ -574,8 +578,332 @@ async def test_agent_retries_when_llm_claims_action_without_tool_call(sample_sch
     await agent.start()
 
     reply = await agent.handle("YouTube'da inadım olmadan şarkısını aç.")
-    assert reply == "Müzik açıldı."
+    assert reply == "Video bağlantısı açıldı."
     assert core.calls == [("web.youtube_play", {"query": "inadım olmadan"})]
     assert provider.recorded_users[-1] == (
         "Hiçbir araç çağırmadın. İşlem yaptığını uydurma; şimdi ilgili aracı tool call olarak çağır."
     )
+
+
+async def test_bare_youtube_opens_homepage_without_video_guess(sample_schemas) -> None:
+    core = FakeCoreBridge(sample_schemas)
+    agent = Agent(core, FakeLLMProvider([]), BrainSettings(provider="fake"))
+    assert await agent.handle("Hey KhaOS, YouTube'da aç.") == "YouTube açıldı."
+    assert core.calls == [("apps.open", {"name": "youtube"})]
+
+
+async def test_youtube_rejects_invented_query_and_success_claim(sample_schemas) -> None:
+    schemas = [*sample_schemas, {
+        "name": "web.youtube_play", "description": "Play video", "dangerous": False,
+        "params_schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+    }]
+    core = FakeCoreBridge(schemas)
+    provider = FakeLLMProvider([
+        LLMResponse(tool_calls=[ToolCall(id="1", name="web__youtube_play", arguments={"query": "rastgele shorts"})]),
+        LLMResponse(text="Video açıldı."),
+    ])
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    reply = await agent.handle("YouTube'da şarkı aç")
+    assert "bulunamadı" in reply
+    assert core.calls == []
+
+
+async def test_repeated_unexecuted_claim_is_not_reported_as_success(sample_schemas) -> None:
+    core = FakeCoreBridge(sample_schemas)
+    provider = FakeLLMProvider([LLMResponse(text="Ses ayarlandı."), LLMResponse(text="Ses ayarlandı.")])
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    assert await agent.handle("sesi ayarla") == "İşlemi gerçekleştiremedim."
+    assert core.calls == []
+
+
+async def test_generic_completion_without_action_is_rejected(sample_schemas) -> None:
+    core = FakeCoreBridge(sample_schemas)
+    provider = FakeLLMProvider([LLMResponse(text="İşlem tamamlandı."), LLMResponse(text="İşlem tamamlandı.")])
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    assert await agent.handle("sesi ayarla") == "İşlemi gerçekleştiremedim."
+
+
+async def test_unverified_whatsapp_send_never_claims_success(sample_schemas) -> None:
+    schemas = [*sample_schemas, {
+        "name": "whatsapp.send_message", "description": "Send message", "dangerous": True,
+        "params_schema": {"type": "object", "properties": {"contact": {"type": "string"}, "text": {"type": "string"}},
+                          "required": ["contact", "text"]},
+    }]
+    class UnverifiedCore(FakeCoreBridge):
+        async def call(self, name, params=None):
+            self.calls.append((name, dict(params or {})))
+            return {"ok": False, "error": {"code": "unverified", "message": "Mesajın gönderildiği doğrulanamadı."}}
+
+    core = UnverifiedCore(schemas)
+    provider = FakeLLMProvider([LLMResponse(tool_calls=[ToolCall(
+        id="1", name="whatsapp__send_message", arguments={"contact": "annem", "text": "merhaba"}
+    )])])
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    assert "Onaylıyor musun?" in await agent.handle("anneme merhaba gönder")
+    assert "doğrulanamadı" in await agent.handle("evet")
+
+
+async def test_agent_recovers_python_call_syntax_and_blocks_unknown_raw_tool_speech(sample_schemas) -> None:
+    schemas = [
+        *sample_schemas,
+        {
+            "name": "apps.open",
+            "description": "Open app.",
+            "dangerous": False,
+            "params_schema": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+            },
+        },
+    ]
+    core = FakeCoreBridge(schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(text='apps__open("discord")', tool_calls=[]),
+            LLMResponse(text="Discord açıldı."),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+    assert await agent.handle("Discord aç") == "Discord açıldı."
+    assert core.calls == [("apps.open", {"name": "discord"})]
+
+    # Unknown Python-like tool call (e.g. spotify__play("disco")) must never be spoken aloud
+    core2 = FakeCoreBridge(sample_schemas)
+    provider2 = FakeLLMProvider(
+        [
+            LLMResponse(text='spotify__play("disco")', tool_calls=[]),
+            LLMResponse(text='spotify__play("disco")', tool_calls=[]),
+        ]
+    )
+    agent2 = Agent(core2, provider2, BrainSettings(provider="fake"))
+    await agent2.start()
+    reply2 = await agent2.handle("Hey Khaos Disco")
+    assert "spotify__play" not in reply2
+    assert reply2 == "Anlayamadım, tekrar söyler misin?"
+
+
+async def test_agent_handles_core_timeout_without_crashing_and_closes_youtube(sample_schemas) -> None:
+    schemas = [
+        *sample_schemas,
+        {
+            "name": "whatsapp.send_message",
+            "description": "Send message",
+            "dangerous": True,
+            "params_schema": {
+                "type": "object",
+                "properties": {"contact": {"type": "string"}, "text": {"type": "string"}},
+                "required": ["contact", "text"],
+            },
+        },
+        {
+            "name": "apps.open",
+            "description": "Open app",
+            "dangerous": False,
+            "params_schema": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+            },
+        },
+    ]
+
+    class _TimingOutCore(FakeCoreBridge):
+        async def call(self, name, params=None):
+            if name == "whatsapp.send_message":
+                raise TimeoutError()
+            return await super().call(name, params)
+
+    core = _TimingOutCore(schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="1",
+                        name="whatsapp__send_message",
+                        arguments={"contact": "ayşe", "text": "selam"},
+                    )
+                ]
+            ),
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="2",
+                        name="apps__open",
+                        arguments={"name": "googlechrome"},
+                    )
+                ]
+            ),
+            LLMResponse(text="Google Chrome açıldı."),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    assert "Onaylıyor musun?" in await agent.handle("Ayşe'ye selam yaz")
+    err_reply = await agent.handle("Evet")
+    assert err_reply.startswith("İşlem başarısız oldu:")
+
+    assert await agent.handle("Google Chrome'u aç") == "Google Chrome açıldı."
+    assert ("apps.open", {"name": "chrome"}) in core.calls
+
+    assert await agent.handle("YouTube'u kapat") == "YouTube kapatıldı."
+    assert ("window.focus", {"query": "youtube"}) in core.calls
+    assert ("keyboard.hotkey", {"keys": ["ctrl", "w"]}) in core.calls
+
+
+async def test_agent_checks_whatsapp_contact_and_message_before_asking_confirmation(sample_schemas) -> None:
+    schemas = [
+        *sample_schemas,
+        {
+            "name": "whatsapp.contacts_list",
+            "description": "List contacts",
+            "dangerous": False,
+            "params_schema": {"type": "object", "properties": {}},
+        },
+        {
+            "name": "whatsapp.send_message",
+            "description": "Send message",
+            "dangerous": True,
+            "params_schema": {
+                "type": "object",
+                "properties": {"contact": {"type": "string"}, "text": {"type": "string"}},
+                "required": ["contact", "text"],
+            },
+        },
+    ]
+
+    class _ContactsCore(FakeCoreBridge):
+        async def call(self, name, params=None):
+            if name == "whatsapp.contacts_list":
+                return {
+                    "ok": True,
+                    "data": {
+                        "contacts": [
+                            {"name": "ayşe", "phone": "905551112233"},
+                            {"name": "mehmet", "phone": "905554445566"},
+                        ]
+                    },
+                }
+            return await super().call(name, params)
+
+    core = _ContactsCore(schemas)
+    provider = FakeLLMProvider(
+        [
+            # 1) Unknown person "Güneyem" -> must NOT ask confirmation!
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="1",
+                        name="whatsapp__send_message",
+                        arguments={"contact": "Güneyem", "text": "Merhaba!"},
+                    )
+                ]
+            ),
+            # 2) Valid person "Ayşe", but user didn't give message body -> must ask what to write!
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="2",
+                        name="whatsapp__send_message",
+                        arguments={"contact": "Ayşe", "text": "Merhaba!"},
+                    )
+                ]
+            ),
+            # 3) Garbled app-close transcript -> must NOT trigger system.shutdown!
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="3",
+                        name="system__shutdown",
+                        arguments={"delay_s": 60},
+                    )
+                ]
+            ),
+            # 4) Valid person + explicit message -> asks confirmation cleanly!
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="4",
+                        name="whatsapp__send_message",
+                        arguments={"contact": "Ayşe", "text": "selam"},
+                    )
+                ]
+            ),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    r_unknown = await agent.handle("Güneyemine mesaj gönderebilir misin WhatsApp'tan?")
+    assert "bulunamadı" in r_unknown
+    assert "Onaylıyor musun?" not in r_unknown
+    assert agent.has_pending_confirmation is False
+
+    r_no_msg = await agent.handle("Ayşe'ye mesaj gönderebilir misin WhatsApp'tan?")
+    assert "ne yazmamı istersin" in r_no_msg
+    assert agent.has_pending_confirmation is False
+
+    r_bad_shutdown = await agent.handle("diese Körle kapatsch")
+    assert "Onaylıyor musun?" not in r_bad_shutdown
+    assert agent.has_pending_confirmation is False
+
+    r_ok = await agent.handle("WhatsApp'ta Ayşe'ye selam yaz")
+    assert "ayşe kişisine 'selam'" in r_ok
+    assert "Onaylıyor musun?" in r_ok
+    assert agent.has_pending_confirmation is True
+
+
+async def test_agent_blocks_brace_tool_syntax_and_cleans_google_search_and_close(sample_schemas) -> None:
+    non_dangerous_close = [
+        {**s, "dangerous": False} if s["name"] == "apps.close" else s
+        for s in sample_schemas
+    ]
+    schemas = [
+        *non_dangerous_close,
+        {
+            "name": "web.search",
+            "description": "Web search",
+            "dangerous": False,
+            "params_schema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "engine": {"type": "string", "default": "google"},
+                },
+                "required": ["query"],
+            },
+        },
+    ]
+    core = FakeCoreBridge(schemas)
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(text="web__close_tab {}", tool_calls=[]),
+            LLMResponse(text="web__close_tab {}", tool_calls=[]),
+        ]
+    )
+    agent = Agent(core, provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    # 1) Hallucinated "web__close_tab {}" must NEVER be spoken aloud
+    r_raw = await agent.handle("sekme kapat")
+    assert "web__close_tab" not in r_raw
+    assert r_raw == "Anlayamadım, tekrar söyler misin?"
+
+    # 2) "Google'ı kapat." closes Chrome directly
+    r_close = await agent.handle("Google'ı kapat.")
+    assert r_close == "Chrome kapatıldı."
+    assert ("apps.close", {"name": "chrome"}) in core.calls
+
+    # 3) "Google'da diyot lazer araçtır." / "araştır" searches ONLY "diyot lazer"
+    core.calls.clear()
+    r_search1 = await agent.handle("Google'da diyot lazer araçtır.")
+    assert "diyot lazer" in r_search1
+    assert "araçtır" not in r_search1
+    assert core.calls == [("web.search", {"query": "diyot lazer", "engine": "google"})]
+
+    core.calls.clear()
+    r_search2 = await agent.handle("Google'da diyot lazer araştır")
+    assert core.calls == [("web.search", {"query": "diyot lazer", "engine": "google"})]

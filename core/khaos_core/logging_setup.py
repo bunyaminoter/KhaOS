@@ -30,3 +30,4 @@ def setup_logging(level: str = "INFO") -> None:
         handlers=handlers,
         force=True,
     )
+    logging.getLogger("screen_brightness_control").setLevel(logging.ERROR)

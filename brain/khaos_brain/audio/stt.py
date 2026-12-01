@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 CONFIRM_PROMPT = "Evet, onaylıyorum, onayla, tamam, olur, hayır, iptal, vazgeç."
 CONFIRM_HOTWORDS = "evet onaylıyorum onayla tamam olur hayır iptal vazgeç"
 WAKE_HOTWORDS = "Hey KhaOS"
+SESSION_WAKE_HOTWORDS = "KhaOS"
 
 _HALLUCINATIONS = frozenset(
     {
@@ -63,6 +64,19 @@ def _is_low_confidence_segment(seg: Any) -> bool:
     return False
 
 
+def normalize_speech_audio(audio_int16: np.ndarray) -> np.ndarray:
+    """Convert int16 PCM to float32 with DC-offset removal and gentle peak normalization."""
+    audio_f32 = audio_int16.astype(np.float32) / 32768.0
+    if audio_f32.size == 0:
+        return audio_f32
+    audio_f32 = audio_f32 - float(np.mean(audio_f32))
+    peak = float(np.max(np.abs(audio_f32)))
+    if 0.015 < peak < 0.55:
+        gain = min(4.0, 0.65 / peak)
+        audio_f32 = np.clip(audio_f32 * gain, -1.0, 1.0)
+    return np.ascontiguousarray(audio_f32, dtype=np.float32)
+
+
 class WhisperSTT:
     """Lazy-loading faster-whisper recognizer with automatic CPU fallback."""
 
@@ -86,7 +100,15 @@ class WhisperSTT:
             model_name = self._settings.stt_model
 
             try:
-                self._model = WhisperModel(model_name, device=device, compute_type=compute_type)
+                try:
+                    self._model = WhisperModel(
+                        model_name,
+                        device=device,
+                        compute_type=compute_type,
+                        local_files_only=True,
+                    )
+                except Exception:
+                    self._model = WhisperModel(model_name, device=device, compute_type=compute_type)
                 self.active_device = device
                 logger.info(
                     "WhisperSTT loaded model=%s device=%s compute_type=%s",
@@ -116,7 +138,7 @@ class WhisperSTT:
             assert self._model is not None
             if audio_int16.size == 0:
                 return ""
-            audio_f32 = audio_int16.astype(np.float32) / 32768.0
+            audio_f32 = normalize_speech_audio(audio_int16)
             lang = (self._settings.language or "").strip().lower()
             kwargs: dict[str, Any] = {
                 "language": None if lang in {"", "auto"} else lang,
@@ -138,7 +160,7 @@ class WhisperSTT:
                 if not seg_text:
                     continue
                 if _is_low_confidence_segment(seg):
-                    logger.info(
+                    logger.debug(
                         "Filtered low-confidence Whisper segment: %r (no_speech_prob=%s, avg_logprob=%s, compression_ratio=%s)",
                         seg_text,
                         getattr(seg, "no_speech_prob", None),

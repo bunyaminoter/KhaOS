@@ -5,8 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from khaos_brain.agent import Agent
-from khaos_brain.audio.wakeword import match_wake_phrase
-from khaos_brain.config import BrainSettings, default_wake_phrases
+from khaos_brain.audio.wakeword import is_session_close_command, match_wake_phrase
+from khaos_brain.config import (
+    BrainSettings,
+    default_session_wake_phrases,
+    default_wake_phrases,
+)
 from khaos_brain.llm.base import LLMResponse, ToolCall
 from khaos_brain.llm.fake import FakeLLMProvider
 
@@ -64,3 +68,37 @@ async def test_agent_has_pending_confirmation_flag(sample_schemas) -> None:
 
     await agent.handle("hayır")
     assert agent.has_pending_confirmation is False
+
+
+def test_session_wake_phrases_and_close_commands() -> None:
+    initial = default_wake_phrases()
+    session = default_session_wake_phrases()
+
+    # Bare "KhaOS" must NOT match initial wake_phrases, MUST match session_wake_phrases
+    assert match_wake_phrase("KhaOS YouTube'u aç", initial) == (False, "")
+    assert match_wake_phrase("Khoas", initial) == (False, "")
+    assert match_wake_phrase("Hey Khoas", initial) == (True, "")
+
+    assert match_wake_phrase("KhaOS YouTube'u aç", session) == (True, "YouTube'u aç")
+    assert match_wake_phrase("Khoas", session) == (True, "")
+    assert match_wake_phrase("Ee KhaOS sesi aç", session) == (True, "sesi aç")
+    # Mid-sentence non-filler mention must not false-trigger single-word wake
+    assert match_wake_phrase("Biraz KhaOS gibi oldu", session) == (False, "")
+    # Repeated ambient hallucination must not trigger
+    assert match_wake_phrase("Khaos Khaos Khaos", session) == (False, "")
+
+    # Session close vs PC/app close distinction
+    assert is_session_close_command("KhaOS kendini kapat") is True
+    assert is_session_close_command("Hei KhaOS, kendin kapat") is True
+    assert match_wake_phrase("Hei KhaOS, kendin kapat", session) == (True, "kendin kapat")
+    assert match_wake_phrase("Hei KhaOS, kendin kapat", initial) == (True, "kendin kapat")
+    assert is_session_close_command("KhaOS kapan") is True
+    assert is_session_close_command("kendini kapat") is True
+    assert is_session_close_command("kapan") is True
+    assert is_session_close_command("oturumu bitir") is True
+    assert is_session_close_command("KhaOS'u kapat") is True
+
+    assert is_session_close_command("KhaOS bilgisayarı kapat") is False
+    assert is_session_close_command("bilgisayarı kapat") is False
+    assert is_session_close_command("KhaOS YouTube'u kapat") is False
+    assert is_session_close_command("Google Chrome'u kapat") is False

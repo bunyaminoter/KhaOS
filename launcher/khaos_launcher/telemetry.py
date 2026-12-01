@@ -183,17 +183,70 @@ def classify_structured_log_line(line: str, source: str) -> str:
     return "INFO"
 
 
-def _tail_lines(path: Path, max_lines: int = 160, max_bytes: int = 96_000) -> list[str]:
+def _is_traceback_noise(raw_line: str, stripped: str) -> bool:
+    """Return True for stacktrace continuation lines that should not inflate error_count."""
+    if raw_line.startswith((" ", "\t")):
+        return True
+    if stripped == "Traceback (most recent call last):":
+        return True
+    if re.match(r"^[\^~]+$", stripped):
+        return True
+    return False
+
+
+def _read_cleared_offsets(root: Path) -> dict[str, int]:
+    marker = root / ".errors_cleared.json"
+    if not marker.exists():
+        return {}
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        return {str(k): int(v) for k, v in data.items()} if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def mark_errors_cleared(logs_dir: Path | None = None) -> None:
+    """Truncate errors.log and record current byte offsets of other logs so stale errors hide."""
+    root = logs_dir or get_logs_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "errors.log").write_text("", encoding="utf-8")
+    offsets: dict[str, int] = {}
+    for name in ("brain.log", "core.log", "launcher.log"):
+        p = root / name
+        if p.exists():
+            try:
+                offsets[name] = p.stat().st_size
+            except OSError:
+                pass
+    (root / ".errors_cleared.json").write_text(json.dumps(offsets), encoding="utf-8")
+
+
+def _tail_lines_with_flag(
+    path: Path,
+    *,
+    cleared_offset: int = 0,
+    max_lines: int = 160,
+    max_bytes: int = 96_000,
+) -> list[tuple[str, bool]]:
+    """Return (raw_line, is_after_clear) pairs from tail of log file."""
     if not path.exists():
         return []
     try:
         size = path.stat().st_size
+        effective_clear = cleared_offset if cleared_offset <= size else 0
+        start_pos = max(0, size - max_bytes)
         with path.open("rb") as fh:
-            if size > max_bytes:
-                fh.seek(-max_bytes, os.SEEK_END)
-            raw = fh.read().decode("utf-8", errors="replace")
-        lines = raw.splitlines()
-        return lines[-max_lines:]
+            if start_pos > 0:
+                fh.seek(start_pos, os.SEEK_SET)
+            raw_bytes = fh.read()
+        pos = start_pos
+        out: list[tuple[str, bool]] = []
+        for raw_b in raw_bytes.splitlines(keepends=True):
+            line_end = pos + len(raw_b)
+            pos = line_end
+            decoded = raw_b.decode("utf-8", errors="replace").rstrip("\r\n")
+            out.append((decoded, line_end > effective_clear))
+        return out[-max_lines:]
     except OSError:
         return []
 
@@ -202,17 +255,37 @@ def parse_log_entries(limit: int = 240, *, logs_dir: Path | None = None) -> dict
     """Read structured log & error entries from KhaOS logs directory."""
     root = logs_dir or get_logs_dir()
     sources = ("errors.log", "brain.log", "core.log", "launcher.log")
+    cleared_offsets = _read_cleared_offsets(root)
     entries: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     idx = 0
 
     for filename in sources:
-        lines = _tail_lines(root / filename, max_lines=140)
-        for raw_line in lines:
+        tailed = _tail_lines_with_flag(
+            root / filename,
+            cleared_offset=cleared_offsets.get(filename, 0),
+            max_lines=140,
+        )
+        in_tb = False
+        had_err_header = False
+        for raw_line, after_clear in tailed:
             text = raw_line.strip()
             if not text:
                 continue
+            if text == "Traceback (most recent call last):":
+                in_tb = True
+                continue
+            if in_tb:
+                if raw_line.startswith((" ", "\t")) or re.match(r"^[\^~]+$", text):
+                    continue
+                in_tb = False
+                if had_err_header and re.match(r"^[A-Za-z_][A-Za-z0-9_.]*Error:|^[A-Za-z_][A-Za-z0-9_.]*Exception:", text):
+                    had_err_header = False
+                    continue
+            is_tb = _is_traceback_noise(raw_line, text)
             level = classify_structured_log_line(text, filename)
+            if level == "ERROR" and not is_tb:
+                had_err_header = True
             ts_match = _TS_RE.match(text)
             ts_str = ts_match.group(1) if ts_match else ""
             idx += 1
@@ -224,11 +297,13 @@ def parse_log_entries(limit: int = 240, *, logs_dir: Path | None = None) -> dict
                 "text": text,
             }
             if filename == "errors.log":
-                errors.append(entry)
-            else:
-                entries.append(entry)
-                if level == "ERROR":
+                if not is_tb:
                     errors.append(entry)
+            else:
+                if not is_tb:
+                    entries.append(entry)
+                    if level == "ERROR" and after_clear:
+                        errors.append(entry)
 
     # Deduplicate error entries if errors.log mirrors brain/core errors closely while keeping recent order
     dedup_errors: list[dict[str, Any]] = []

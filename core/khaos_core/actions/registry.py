@@ -22,6 +22,10 @@ class ActionParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class ActionUnverified(RuntimeError):
+    """An action was attempted, but its external effect could not be confirmed."""
+
+
 class EmptyParams(ActionParams):
     """Parameter schema for actions taking no arguments."""
 
@@ -182,6 +186,9 @@ class ActionRegistry:
                 ok=False,
                 error=ActionError(code="invalid_params", message=str(exc)),
             )
+        except ActionUnverified as exc:
+            logger.warning("Action '%s' outcome unverified: %s", name, exc)
+            return ActionResult(ok=False, error=ActionError(code="unverified", message=str(exc)))
         except Exception as exc:
             logger.error("Action '%s' failed: %s", name, exc, exc_info=True)
             return ActionResult(

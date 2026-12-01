@@ -70,6 +70,10 @@ def _terminate_process(proc: Any, name: str) -> None:
                 stderr=subprocess.DEVNULL,
                 check=False,
             )
+            try:
+                proc.wait(timeout=2.0)
+            except Exception:
+                pass
             return
         proc.terminate()
         try:

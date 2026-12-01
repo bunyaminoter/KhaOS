@@ -84,3 +84,17 @@ async def test_whisper_stt_filters_low_confidence_segments() -> None:
         SimpleNamespace(text="YouTube'u aç.", no_speech_prob=0.25, avg_logprob=-0.65, compression_ratio=1.3)
     )
     assert await stt4.transcribe(audio, vad_filter=False) == "YouTube'u aç."
+
+
+def test_normalize_speech_audio_boosts_quiet_speech_and_keeps_silence() -> None:
+    from khaos_brain.audio.stt import normalize_speech_audio
+
+    silence = np.zeros(1600, dtype=np.int16)
+    assert float(np.max(np.abs(normalize_speech_audio(silence)))) == 0.0
+
+    # Quiet laptop mic speech around peak=2500 (~0.076 float32) gets boosted cleanly
+    t = np.arange(1600, dtype=np.float32) / 16000.0
+    quiet = (2500.0 * np.sin(2.0 * np.pi * 300.0 * t)).astype(np.int16)
+    normed = normalize_speech_audio(quiet)
+    peak = float(np.max(np.abs(normed)))
+    assert 0.25 < peak <= 0.70

@@ -100,3 +100,53 @@ async def test_web_youtube_play_direct_and_fallback(
     assert fallback.data["video_id"] is None
     assert fallback.data["method"] == "search_fallback"
     assert "youtube.com/results?search_query=" in fallback.data["opened"]
+
+
+def test_youtube_parser_rejects_shorts_and_unrelated_results() -> None:
+    from khaos_core.actions.web import _youtube_video_from_html
+
+    html = '''<script>var ytInitialData = {"contents": [
+      {"reelItemRenderer": {"videoId": "SH0RTS00001"}},
+      {"videoRenderer": {"videoId": "unrelated01", "title": {"runs": [{"text": "Rastgele kedi videosu"}]}}},
+      {"videoRenderer": {"videoId": "matching001", "title": {"runs": [{"text": "Seni Dert Etmeler - canlı performans"}]},
+        "navigationEndpoint": {"commandMetadata": {"webCommandMetadata": {"url": "/watch?v=matching001"}}}}},
+      {"videoRenderer": {"videoId": "babymons001", "title": {"runs": [{"text": "BABYMONSTER - 'PSYCHO' M/V"}]},
+        "navigationEndpoint": {"commandMetadata": {"webCommandMetadata": {"url": "/watch?v=babymons001"}}}}}
+    ]};</script>'''
+    assert _youtube_video_from_html(html, "seni dert etmeler") == "matching001"
+    assert _youtube_video_from_html(html, "Baby Monster Psycho") == "babymons001"
+    assert _youtube_video_from_html(html, "başka şarkı") is None
+
+
+async def test_youtube_play_rejects_generic_query(registry: ActionRegistry, fake_ctx: ActionContext) -> None:
+    result = await registry.dispatch(fake_ctx, "web.youtube_play", {"query": "YouTube video"})
+    assert not result.ok and result.error.code == "invalid_params"
+    assert not any(name == "open_url" for name, _ in fake_ctx.system.calls)
+
+
+async def test_apps_spoken_synonyms_and_utf8_bom_config(
+    registry: ActionRegistry,
+    fake_ctx: ActionContext,
+    tmp_path,
+) -> None:
+    from khaos_core.config import load_settings
+
+    close_res = await registry.dispatch(fake_ctx, "apps.close", {"name": "Google Chrome"})
+    assert close_res.ok and close_res.data["name"] == "chrome"
+
+    open_res = await registry.dispatch(fake_ctx, "apps.open", {"name": "Hesap Makinesi"})
+    assert open_res.ok and open_res.data["name"] == "calculator"
+
+    bom_cfg = tmp_path / "config.json"
+    bom_cfg.write_bytes(b"\xef\xbb\xbf" + b'{"host": "127.0.0.1", "ws_port": 8765, "token": "bom-ok"}')
+    loaded = load_settings(bom_cfg)
+    assert loaded.token == "bom-ok"
+
+    # Spoken search wrapper ("Google'da ... araştır/araçtır") is stripped in web.search
+    s_res = await registry.dispatch(
+        fake_ctx,
+        "web.search",
+        {"query": "Google'da diyot lazer araçtır.", "engine": "google"},
+    )
+    assert s_res.ok and s_res.data["query"] == "diyot lazer"
+    assert "q=diyot+lazer" in s_res.data["opened"]

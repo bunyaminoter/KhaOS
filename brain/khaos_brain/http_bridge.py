@@ -304,15 +304,25 @@ class BrainHttpBridge:
 
         runner = web.AppRunner(self._build_app(), access_log=None)
         await runner.setup()
-        site = web.TCPSite(runner, host=self._host, port=self._port)
-        try:
-            await site.start()
-        except OSError as exc:
+        last_exc: OSError | None = None
+        max_attempts = 4 if self._port != 0 else 1
+        site: web.TCPSite | None = None
+        for attempt in range(max_attempts):
+            site = web.TCPSite(runner, host=self._host, port=self._port, reuse_address=True)
+            try:
+                await site.start()
+                last_exc = None
+                break
+            except OSError as exc:
+                last_exc = exc
+                if attempt + 1 < max_attempts:
+                    await asyncio.sleep(0.35)
+        if last_exc is not None or site is None:
             logger.warning(
                 "BrainHttpBridge %s:%d başlatılamadı (%s); sesli mod köprüsüz devam edecek.",
                 self._host,
                 self._port,
-                exc,
+                last_exc,
             )
             await runner.cleanup()
             return False

@@ -11,12 +11,20 @@ from pydantic import BaseModel, Field
 
 
 def default_wake_phrases() -> list[str]:
-    """Return default wake-word phrases recognized for 'Hey KhaOS'."""
+    """Return default initial wake-word phrases requiring 'Hey KhaOS'."""
     return [
         "hey khaos",
+        "hey khoas",
         "hey kaos",
         "hey keos",
+        "hei khaos",
+        "hei khoas",
+        "hei kaos",
+        "hei keos",
+        "hi khaos",
+        "hay khaos",
         "ey khaos",
+        "ey khoas",
         "ey kaos",
         "ey keos",
         "hey keyos",
@@ -26,10 +34,30 @@ def default_wake_phrases() -> list[str]:
         "hey kaus",
         "hey keoz",
         "heykhaos",
+        "heykhoas",
         "heykaos",
         "heykeos",
         "hey k.o.s",
         "hey kos",
+    ]
+
+
+def default_session_wake_phrases() -> list[str]:
+    """Return shorter 'KhaOS' wake phrases allowed once a 'Hey KhaOS' session is active."""
+    return [
+        *default_wake_phrases(),
+        "khaos",
+        "khoas",
+        "kaos",
+        "keos",
+        "keyos",
+        "kayos",
+        "chaos",
+        "kahos",
+        "kaus",
+        "keoz",
+        "k.o.s",
+        "kos",
     ]
 
 
@@ -65,9 +93,10 @@ class BrainSettings(BaseModel):
     stt_model: str = "large-v3-turbo"
     stt_device: str = "cuda"
     stt_compute_type: str = "float16"
-    stt_beam_size: int = 3
+    stt_beam_size: int = 5
     stt_command_prompt: str = (
-        "WhatsApp'tan mesaj gönder, YouTube'da şarkı aç, müziği durdur, uygulamayı kapat, sesi ayarla. "
+        "WhatsApp'tan mesaj gönder, Google'da ara, araştır, YouTube'da şarkı aç, müziği durdur, "
+        "uygulamayı kapat, sekmesini kapat, sesi ayarla. "
         "WhatsApp, YouTube, Discord, Spotify, Steam, Chrome, Opera, Edge, "
         "VS Code, Valorant, Riot, Epic Games, Wikipedia, Google, VLC, Terminal, "
         "Paint, Word, Excel, KhaOS."
@@ -75,14 +104,15 @@ class BrainSettings(BaseModel):
     language: str = "tr"  # "tr" or "auto" for automatic bilingual detection
     wake_mode: Literal["whisper", "openwakeword"] = "whisper"
     wake_phrases: list[str] = Field(default_factory=default_wake_phrases)
-    wake_silence_ms: int = 500
+    session_wake_phrases: list[str] = Field(default_factory=default_session_wake_phrases)
+    wake_silence_ms: int = 1100
     wake_ack_phrase: str = "Efendim?"
     wake_word_model: str = "hey_jarvis"
     wake_threshold: float = 0.5
     ptt_hotkey: str = "<ctrl>+<alt>+k"
     tts_voice: str = "tr-TR-EmelNeural"
-    silence_ms: int = 800
-    max_record_s: float = 10.0
+    silence_ms: int = 1300
+    max_record_s: float = 12.0
     mic_device: int | str | None = None
     bridge_enabled: bool = True
     bridge_host: str = "0.0.0.0"

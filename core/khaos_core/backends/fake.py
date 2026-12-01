@@ -198,3 +198,7 @@ class FakeSystemBackend:
     def open_whatsapp_chat(self, phone_digits: str, text: str) -> dict[str, Any]:
         self.calls.append(("open_whatsapp_chat", (phone_digits, text)))
         return {"uri": f"whatsapp://send?phone={phone_digits}", "phone": phone_digits, "method": "fake"}
+
+    def send_whatsapp_message(self, phone_digits: str, text: str, keyboard: Any, *, delay_s: float = 2.5) -> dict[str, Any]:
+        self.calls.append(("send_whatsapp_message", (phone_digits, text)))
+        return {"phone": phone_digits, "sent": True, "verified": True, "method": "fake"}

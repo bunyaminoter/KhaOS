@@ -196,6 +196,35 @@ def test_parse_log_entries_detects_errors_and_voices(tmp_path: Path) -> None:
     assert "ERROR" in levels
 
 
+def test_parse_log_entries_collapses_tracebacks_and_honors_clear_marker(tmp_path: Path) -> None:
+    from khaos_launcher.telemetry import mark_errors_cleared, parse_log_entries
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    tb_block = (
+        "2026-11-30 23:13:16,869 [ERROR] khaos_core.actions.registry: Action 'whatsapp.send_message' failed: Mesaj doğrulanamadı.\n"
+        "Traceback (most recent call last):\n"
+        '  File "C:\\Projelerim\\KhaOS\\core\\registry.py", line 182, in dispatch\n'
+        "    data = await asyncio.to_thread(act.fn, ctx, validated)\n"
+        "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"
+        "RuntimeError: Mesaj doğrulanamadı.\n"
+    )
+    (logs / "errors.log").write_text(tb_block, encoding="utf-8")
+    (logs / "core.log").write_text(tb_block, encoding="utf-8")
+
+    before = parse_log_entries(logs_dir=logs)
+    assert before["error_count"] == 1
+
+    mark_errors_cleared(logs)
+    after_clear = parse_log_entries(logs_dir=logs)
+    assert after_clear["error_count"] == 0
+
+    with (logs / "core.log").open("a", encoding="utf-8") as fh:
+        fh.write("14:00:00 | ERROR   | khaos_core | Yeni hata oluştu\n")
+    after_new = parse_log_entries(logs_dir=logs)
+    assert after_new["error_count"] == 1
+
+
 def test_local_ui_server_auth_snapshot_and_logs(tmp_path: Path, monkeypatch) -> None:
     import json
     import urllib.error

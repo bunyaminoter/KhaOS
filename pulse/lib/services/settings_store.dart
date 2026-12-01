@@ -13,7 +13,7 @@ class SettingsStore {
   Future<ConnectionConfig> load() async {
     final prefs = await SharedPreferences.getInstance();
     return ConnectionConfig(
-      host: prefs.getString(_kHost) ?? '192.168.31.141',
+      host: prefs.getString(_kHost) ?? '192.168.1.100',
       wsPort: prefs.getInt(_kWsPort) ?? 8765,
       brainPort: prefs.getInt(_kBrainPort) ?? 8767,
       token: prefs.getString(_kToken) ?? '',

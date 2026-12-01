@@ -27,7 +27,7 @@ class CoreAuthError(CoreClientError):
 class CoreClient:
     """Async WebSocket client speaking the KhaOS Core v0.1.0 protocol."""
 
-    def __init__(self, url: str, token: str, *, request_timeout_s: float = 10.0) -> None:
+    def __init__(self, url: str, token: str, *, request_timeout_s: float = 25.0) -> None:
         self._url = url
         self._token = token
         self._request_timeout_s = request_timeout_s
@@ -166,6 +166,12 @@ class CoreClient:
         try:
             await ws.send(json.dumps(payload))
             msg = await asyncio.wait_for(fut, timeout=self._request_timeout_s)
+        except TimeoutError as exc:
+            raise CoreClientError(
+                f"'{name}' işlemi zaman aşımına uğradı ({self._request_timeout_s:.0f} sn)."
+            ) from exc
+        except OSError as exc:
+            raise CoreClientError(f"KhaOS Core bağlantısı koptu: {exc}") from exc
         finally:
             self._pending_results.pop(req_id, None)
 

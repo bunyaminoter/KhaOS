@@ -47,7 +47,7 @@ class _SystemTabState extends State<SystemTab> {
   void _syncInitial() {
     if (_syncedFromStore) return;
     final cfg = widget.connection.config;
-    if (cfg.token.isNotEmpty || cfg.host != '192.168.31.141') {
+    if (cfg.token.isNotEmpty || cfg.host != '192.168.1.100') {
       _hostCtrl.text = cfg.host;
       _wsPortCtrl.text = cfg.wsPort.toString();
       _brainPortCtrl.text = cfg.brainPort.toString();

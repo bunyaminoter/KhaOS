@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 import re
-import time
 from typing import Any
 
 from pydantic import Field
 
 from khaos_core.actions.context import ActionContext
-from khaos_core.actions.registry import ActionParams, EmptyParams, action
+from khaos_core.actions.registry import ActionParams, ActionUnverified, EmptyParams, action
 from khaos_core.config import save_settings
+
+logger = logging.getLogger(__name__)
 
 
 def _tr_lower(text: str) -> str:
@@ -111,11 +113,7 @@ class SendWhatsAppParams(ActionParams):
         default=2.5,
         ge=0.0,
         le=15.0,
-        description="Seconds to wait for WhatsApp Desktop before pressing Enter.",
-    )
-    allow_search_fallback: bool = Field(
-        default=True,
-        description="If true and contact is not in local contacts, search in WhatsApp Desktop UI.",
+        description="Extra startup time for locating the WhatsApp Desktop window.",
     )
 
 
@@ -170,116 +168,9 @@ def whatsapp_contacts_sync(ctx: ActionContext, params: ContactSyncParams) -> dic
     }
 
 
-def _send_via_whatsapp_search(
-    ctx: ActionContext,
-    contact_name: str,
-    text: str,
-    delay_scale: float,
-) -> dict[str, Any]:
-    def _wait(sec: float) -> None:
-        if delay_scale > 0 and sec > 0:
-            time.sleep(sec)
-
-    try:
-        prev_clip: str | None = ctx.system.get_clipboard()
-    except Exception:
-        prev_clip = None
-
-    try:
-        ctx.system.focus_window("whatsapp")
-        _wait(min(0.4, delay_scale))
-    except ValueError:
-        alias = ctx.settings.app_aliases.get("whatsapp")
-        launch = alias.launch if alias is not None else "whatsapp:"
-        ctx.system.open_app(launch)
-        _wait(max(delay_scale, 2.5))
-        try:
-            ctx.system.focus_window("whatsapp")
-        except ValueError:
-            pass
-
-    try:
-        ctx.input.press("esc")
-        _wait(0.15)
-        ctx.input.hotkey(["ctrl", "f"])
-        _wait(0.25)
-        ctx.input.hotkey(["ctrl", "a"])
-        ctx.input.press("backspace")
-        ctx.system.set_clipboard(contact_name)
-        _wait(0.1)
-        ctx.input.hotkey(["ctrl", "v"])
-        _wait(1.0)
-        ctx.input.press("down")
-        _wait(0.25)
-        ctx.input.press("enter")
-        _wait(0.5)
-        ctx.system.set_clipboard(text)
-        _wait(0.1)
-        ctx.input.hotkey(["ctrl", "v"])
-        _wait(0.2)
-        ctx.input.press("enter")
-    finally:
-        if prev_clip is not None:
-            _wait(0.15)
-            try:
-                ctx.system.set_clipboard(prev_clip)
-            except Exception:
-                pass
-
-    return {"sent": True, "contact": contact_name, "method": "whatsapp_search"}
-
-
-def _is_whatsapp_open(ctx: ActionContext) -> bool:
-    try:
-        windows = ctx.system.list_windows()
-    except Exception:
-        return False
-    return any(
-        "whatsapp" in str(w.get("title", "")).lower()
-        or "whatsapp" in str(w.get("process", "")).lower()
-        for w in windows
-    )
-
-
-def _wait_and_focus_whatsapp(ctx: ActionContext, timeout_s: float) -> bool:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        try:
-            ctx.system.focus_window("whatsapp")
-            return True
-        except ValueError:
-            time.sleep(0.25)
-    try:
-        ctx.system.focus_window("whatsapp")
-        return True
-    except ValueError:
-        return False
-
-
-def _send_via_uri(
-    ctx: ActionContext,
-    phone_digits: str,
-    text: str,
-    auto_send_delay_s: float,
-) -> dict[str, Any]:
-    was_open = _is_whatsapp_open(ctx) if auto_send_delay_s > 0 else False
-    res = ctx.system.open_whatsapp_chat(phone_digits, text)
-    if auto_send_delay_s > 0:
-        _wait_and_focus_whatsapp(ctx, timeout_s=2.0 if was_open else 6.0)
-        settle_s = max(auto_send_delay_s, 2.2 if was_open else 4.0)
-        time.sleep(settle_s)
-        try:
-            ctx.system.focus_window("whatsapp")
-        except ValueError:
-            pass
-        time.sleep(0.15)
-    ctx.input.press("enter")
-    return res
-
-
 @action(
     "whatsapp.send_message",
-    "Send a WhatsApp message using saved contacts first, or fallback to WhatsApp Desktop search.",
+    "Send a WhatsApp message to a saved contact or phone number; verify it in WhatsApp Desktop.",
     SendWhatsAppParams,
     dangerous=True,
 )
@@ -288,16 +179,25 @@ def whatsapp_send_message(ctx: ActionContext, params: SendWhatsAppParams) -> dic
     if match is not None:
         matched_name, saved_phone = match
         phone_digits = normalize_phone(saved_phone)
-        res = _send_via_uri(ctx, phone_digits, params.text, params.auto_send_delay_s)
-        return {"sent": True, "contact": params.contact, "matched_contact": matched_name, **res}
+        res = ctx.system.send_whatsapp_message(phone_digits, params.text, ctx.input, delay_s=params.auto_send_delay_s)
+        if not res.get("verified"):
+            logger.warning("WhatsApp message submission could not be verified (saved contact)")
+            if res.get("status") == "not_focused":
+                raise ActionUnverified("WhatsApp mesaj kutusu odaklanamadı; mesaj gönderilmedi.")
+            raise ActionUnverified("Mesajın gönderildiği doğrulanamadı. WhatsApp sohbetini kontrol et.")
+        logger.info("WhatsApp message verified in desktop UI (saved contact)")
+        return {"contact": params.contact, "matched_contact": matched_name, **res}
 
     if any(ch.isdigit() for ch in params.contact):
         phone_digits = normalize_phone(params.contact)
-        res = _send_via_uri(ctx, phone_digits, params.text, params.auto_send_delay_s)
-        return {"sent": True, "contact": params.contact, **res}
-
-    if params.allow_search_fallback:
-        return _send_via_whatsapp_search(ctx, params.contact, params.text, params.auto_send_delay_s)
+        res = ctx.system.send_whatsapp_message(phone_digits, params.text, ctx.input, delay_s=params.auto_send_delay_s)
+        if not res.get("verified"):
+            logger.warning("WhatsApp message submission could not be verified (phone number)")
+            if res.get("status") == "not_focused":
+                raise ActionUnverified("WhatsApp mesaj kutusu odaklanamadı; mesaj gönderilmedi.")
+            raise ActionUnverified("Mesajın gönderildiği doğrulanamadı. WhatsApp sohbetini kontrol et.")
+        logger.info("WhatsApp message verified in desktop UI (phone number)")
+        return {"contact": params.contact, **res}
 
     raise ValueError(
         f"Rehberde '{params.contact}' bulunamadı. Önce whatsapp.contact_save ile numara kaydedin."

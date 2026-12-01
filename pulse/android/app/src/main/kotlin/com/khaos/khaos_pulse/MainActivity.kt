@@ -5,34 +5,22 @@ import android.app.Activity
 import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
-import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.speech.RecognizerIntent
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
-import java.io.File
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.math.PI
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 class MainActivity : FlutterActivity() {
@@ -52,32 +40,19 @@ class MainActivity : FlutterActivity() {
         val deviceName: String
     )
 
-    private data class ParsedWav(
-        val sampleRate: Int,
-        val channels: Int,
-        val pcm: ByteArray
-    )
-
     private var bridgeChannel: MethodChannel? = null
     private var pendingSpeechResult: MethodChannel.Result? = null
     private var pendingContactsResult: MethodChannel.Result? = null
     private var pendingWatchVoiceResult: MethodChannel.Result? = null
-    private var pendingWatchKeepSco: Boolean = false
     private var pendingWatchIsConfirm: Boolean = false
 
     @Volatile
     private var isRecordingWatchAudio: Boolean = false
 
-    private var tts: TextToSpeech? = null
-
-    @Volatile
-    private var ttsReady: Boolean = false
-    private val ttsLatches = ConcurrentHashMap<String, CountDownLatch>()
-    private val ttsSuccess = ConcurrentHashMap<String, Boolean>()
-
     private val scoLock = Any()
     private var scoActive: Boolean = false
     private var scoPrevMode: Int = AudioManager.MODE_NORMAL
+    private var scoModeSet: Boolean = false
     private var scoCommSet: Boolean = false
     private var scoLegacyStarted: Boolean = false
     private var scoDeviceName: String = ""
@@ -86,8 +61,6 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        initWatchTts()
-        KhaosCallService.registerAccount(this)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_NAME)
         bridgeChannel = channel
 
@@ -195,15 +168,14 @@ class MainActivity : FlutterActivity() {
                     Log.i(
                         TAG,
                         "getBluetoothWatchInfo connected=${dev != null} name=${dev?.productName} " +
-                            "bondedWatch=$bondedWatch ttsReady=$ttsReady needsPerm=$needsPermission"
+                            "bondedWatch=$bondedWatch needsPerm=$needsPermission"
                     )
                     result.success(
                         mapOf(
                             "connected" to (dev != null),
                             "name" to (dev?.productName?.toString() ?: ""),
                             "bondedWatchName" to bondedWatch,
-                            "needsPermission" to needsPermission,
-                            "ttsReady" to ttsReady
+                            "needsPermission" to needsPermission
                         )
                     )
                 }
@@ -226,7 +198,6 @@ class MainActivity : FlutterActivity() {
                         result.error("BUSY", "Saat mikrofonu kaydı zaten sürüyor.", null)
                         return@setMethodCallHandler
                     }
-                    val keepScoOpen = call.argument<Boolean>("keepScoOpen") ?: false
                     val isConfirmation = call.argument<Boolean>("isConfirmation") ?: false
                     val missing = mutableListOf<String>()
                     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
@@ -241,20 +212,12 @@ class MainActivity : FlutterActivity() {
                         missing.add(Manifest.permission.BLUETOOTH_CONNECT)
                     }
                     if (missing.isEmpty()) {
-                        startWatchAudioCapture(result, keepScoOpen, isConfirmation)
+                        startWatchAudioCapture(result, isConfirmation)
                     } else {
-                        pendingWatchKeepSco = keepScoOpen
                         pendingWatchIsConfirm = isConfirmation
                         pendingWatchVoiceResult = result
                         requestPermissions(missing.toTypedArray(), REQ_WATCH_VOICE)
                     }
-                }
-
-                "speakOnWatch" -> {
-                    val text = call.argument<String>("text")?.trim() ?: ""
-                    val keepScoOpen = call.argument<Boolean>("keepScoOpen") ?: false
-                    val playReadyBeep = call.argument<Boolean>("playReadyBeep") ?: false
-                    speakTextOnWatch(text, keepScoOpen, playReadyBeep, result)
                 }
 
                 "endWatchAudioSession" -> {
@@ -335,16 +298,14 @@ class MainActivity : FlutterActivity() {
             }
         } else if (requestCode == REQ_WATCH_VOICE) {
             val res = pendingWatchVoiceResult
-            val keepSco = pendingWatchKeepSco
             val isConfirm = pendingWatchIsConfirm
             pendingWatchVoiceResult = null
-            pendingWatchKeepSco = false
             pendingWatchIsConfirm = false
             if (res == null) return
             val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED
             if (hasMic) {
-                startWatchAudioCapture(res, keepSco, isConfirm)
+                startWatchAudioCapture(res, isConfirm)
             } else {
                 res.error("PERMISSION_DENIED", "Mikrofon ve Bluetooth izni gerekli.", null)
             }
@@ -367,7 +328,7 @@ class MainActivity : FlutterActivity() {
         return candidates.firstOrNull {
             val n = it.productName?.toString()?.lowercase() ?: ""
             n.contains("watch") || n.contains("huawei")
-        } ?: candidates.firstOrNull()
+        }
     }
 
     private fun findBluetoothScoInput(audioMgr: AudioManager): AudioDeviceInfo? {
@@ -376,16 +337,7 @@ class MainActivity : FlutterActivity() {
         return inputs.firstOrNull {
             val n = it.productName?.toString()?.lowercase() ?: ""
             n.contains("watch") || n.contains("huawei")
-        } ?: inputs.firstOrNull()
-    }
-
-    private fun findBluetoothScoOutput(audioMgr: AudioManager): AudioDeviceInfo? {
-        val outputs = audioMgr.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            .filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-        return outputs.firstOrNull {
-            val n = it.productName?.toString()?.lowercase() ?: ""
-            n.contains("watch") || n.contains("huawei")
-        } ?: outputs.firstOrNull()
+        }
     }
 
     private fun findBondedWatchName(): String {
@@ -408,78 +360,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun initWatchTts() {
-        if (tts != null) return
-        try {
-            var engine: TextToSpeech? = null
-            engine = TextToSpeech(applicationContext) { status ->
-                Log.i(TAG, "initWatchTts callback status=$status")
-                if (status == TextToSpeech.SUCCESS) {
-                    val inst = engine ?: return@TextToSpeech
-                    val trRes = inst.setLanguage(Locale.forLanguageTag("tr-TR"))
-                    if (trRes == TextToSpeech.LANG_MISSING_DATA ||
-                        trRes == TextToSpeech.LANG_NOT_SUPPORTED
-                    ) {
-                        inst.language = Locale.getDefault()
-                    }
-                    inst.setSpeechRate(1.08f)
-                    inst.setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                    )
-                    inst.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) {}
-
-                        override fun onDone(utteranceId: String?) {
-                            if (utteranceId != null) {
-                                ttsSuccess[utteranceId] = true
-                                ttsLatches.remove(utteranceId)?.countDown()
-                            }
-                        }
-
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) {
-                            if (utteranceId != null) {
-                                ttsSuccess[utteranceId] = false
-                                ttsLatches.remove(utteranceId)?.countDown()
-                            }
-                        }
-
-                        override fun onError(utteranceId: String?, errorCode: Int) {
-                            if (utteranceId != null) {
-                                ttsSuccess[utteranceId] = false
-                                ttsLatches.remove(utteranceId)?.countDown()
-                            }
-                        }
-                    })
-                    ttsReady = true
-                    Log.i(TAG, "initWatchTts ready=true trRes=$trRes")
-                } else {
-                    Log.w(TAG, "initWatchTts failed status=$status")
-                }
-            }
-            tts = engine
-        } catch (e: Exception) {
-            Log.w(TAG, "initWatchTts exception: ${e.message}")
-            ttsReady = false
-        }
-    }
-
     private fun ensureWatchSco(audioMgr: AudioManager): ScoState {
         synchronized(scoLock) {
             mainHandler.removeCallbacks(scoWatchdog)
             mainHandler.postDelayed(scoWatchdog, 30_000L)
 
-            val alreadyLatched = scoActive && (
-                (KhaosCallService.activeConnection != null && KhaosCallService.bluetoothRouteActive) ||
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        audioMgr.communicationDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-                    } else {
-                        scoLegacyStarted
-                    }
-                )
+            val alreadyLatched = scoActive && if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioMgr.communicationDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            } else {
+                scoLegacyStarted
+            }
             if (alreadyLatched) {
                 Log.i(TAG, "ensureWatchSco alreadyLatched=true device=$scoDeviceName")
                 return ScoState(
@@ -492,114 +382,63 @@ class MainActivity : FlutterActivity() {
             if (!scoActive) {
                 scoPrevMode = audioMgr.mode
             }
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                WatchMicService.start(this)
-            }
-            PulseMediaService.pauseKeepAliveAudio()
-
-            var targetDev = findBluetoothScoDevice(audioMgr)
-            var scoInputHint = findBluetoothScoInput(audioMgr)
-            var commScoCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val targetDev = findBluetoothScoDevice(audioMgr)
+            val scoInputHint = findBluetoothScoInput(audioMgr)
+            val commScoCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 audioMgr.availableCommunicationDevices.count {
                     it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
                 }
             } else {
                 0
             }
-            var hasRealSco = (commScoCount > 0) || (scoInputHint != null) || KhaosCallService.bluetoothRouteActive
             Log.i(
                 TAG,
                 "ensureWatchSco target=${targetDev?.productName} commScoCount=$commScoCount " +
-                    "scoInputHint=${scoInputHint?.productName} hasRealSco=$hasRealSco"
+                    "scoInputHint=${scoInputHint?.productName}"
             )
 
-            if (!hasRealSco && findBondedWatchName().isNotEmpty()) {
-                Log.i(TAG, "ensureWatchSco no active SCO yet, trying KhaosCallService VoIP session")
-                val started = KhaosCallService.startCallSession(this)
-                if (started) {
-                    val waitDeadline = System.currentTimeMillis() + 1800L
-                    while (System.currentTimeMillis() < waitDeadline) {
-                        targetDev = findBluetoothScoDevice(audioMgr)
-                        scoInputHint = findBluetoothScoInput(audioMgr)
-                        commScoCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            audioMgr.availableCommunicationDevices.count {
-                                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-                            }
-                        } else {
-                            0
-                        }
-                        if (commScoCount > 0 || scoInputHint != null || KhaosCallService.bluetoothRouteActive) {
-                            break
-                        }
-                        Thread.sleep(150)
-                    }
-                    hasRealSco = (commScoCount > 0) || (scoInputHint != null) || KhaosCallService.bluetoothRouteActive
-                    Log.i(
-                        TAG,
-                        "ensureWatchSco after KhaosCallService target=${targetDev?.productName} " +
-                            "commScoCount=$commScoCount btRoute=${KhaosCallService.bluetoothRouteActive} hasRealSco=$hasRealSco"
-                    )
-                }
-            }
-
-            if (!hasRealSco) {
-                KhaosCallService.endCallSession()
-                try {
-                    audioMgr.mode = AudioManager.MODE_NORMAL
-                } catch (_: Exception) {
-                }
+            if (targetDev == null) {
                 return ScoState(usedWatch = false, alreadyOpen = false, deviceName = "")
             }
 
+            PulseMediaService.pauseKeepAliveAudio()
             var usedWatchMic = false
             try {
-                if (KhaosCallService.activeConnection != null && KhaosCallService.bluetoothRouteActive) {
-                    // Let Telecom own Bluetooth SCO route without fighting setCommunicationDevice
-                    Thread.sleep(250L)
-                    usedWatchMic = true
-                    Log.i(TAG, "ensureWatchSco settled via Telecom bluetoothRouteActive=true")
-                } else {
-                    audioMgr.mode = AudioManager.MODE_IN_COMMUNICATION
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        if (targetDev != null && audioMgr.setCommunicationDevice(targetDev)) {
-                            scoCommSet = true
-                            val deadline = System.currentTimeMillis() + 2000L
-                            while (System.currentTimeMillis() < deadline) {
-                                val active = audioMgr.communicationDevice
-                                if (active?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
-                                    usedWatchMic = true
-                                    break
-                                }
-                                Thread.sleep(40)
+                audioMgr.mode = AudioManager.MODE_IN_COMMUNICATION
+                scoModeSet = true
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (audioMgr.setCommunicationDevice(targetDev)) {
+                        scoCommSet = true
+                        val deadline = System.currentTimeMillis() + 2000L
+                        while (System.currentTimeMillis() < deadline) {
+                            val active = audioMgr.communicationDevice
+                            if (active?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                                usedWatchMic = true
+                                break
                             }
-                            if (usedWatchMic) {
-                                Thread.sleep(250L)
-                            }
+                            Thread.sleep(40)
                         }
-                        Log.i(
-                            TAG,
-                            "ensureWatchSco settled active=${audioMgr.communicationDevice?.type} " +
-                                "name=${audioMgr.communicationDevice?.productName} usedWatch=$usedWatchMic"
-                        )
-                    } else if (targetDev != null) {
-                        @Suppress("DEPRECATION")
-                        audioMgr.startBluetoothSco()
-                        @Suppress("DEPRECATION")
-                        audioMgr.isBluetoothScoOn = true
-                        scoLegacyStarted = true
-                        usedWatchMic = true
-                        Thread.sleep(650)
+                        if (usedWatchMic) Thread.sleep(250L)
                     }
+                    Log.i(
+                        TAG,
+                        "ensureWatchSco settled active=${audioMgr.communicationDevice?.type} " +
+                            "name=${audioMgr.communicationDevice?.productName} usedWatch=$usedWatchMic"
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    audioMgr.startBluetoothSco()
+                    @Suppress("DEPRECATION")
+                    audioMgr.isBluetoothScoOn = true
+                    scoLegacyStarted = true
+                    usedWatchMic = true
+                    Thread.sleep(650)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "ensureWatchSco error: ${e.message}")
             }
 
-            val devName = targetDev?.productName?.toString()
-                ?: KhaosCallService.activeBtName.takeIf { it.isNotEmpty() }
-                ?: ""
+            val devName = targetDev.productName?.toString() ?: ""
             if (usedWatchMic) {
                 scoActive = true
                 scoDeviceName = devName
@@ -617,7 +456,6 @@ class MainActivity : FlutterActivity() {
             mainHandler.removeCallbacks(scoWatchdog)
             val audioMgr = getSystemService(AUDIO_SERVICE) as AudioManager
             Log.i(TAG, "releaseWatchSco scoActive=$scoActive scoCommSet=$scoCommSet scoLegacy=$scoLegacyStarted")
-            KhaosCallService.endCallSession()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && scoCommSet) {
                 try {
                     audioMgr.clearCommunicationDevice()
@@ -634,14 +472,15 @@ class MainActivity : FlutterActivity() {
                 }
                 scoLegacyStarted = false
             }
-            if (scoActive) {
+            if (scoModeSet) {
                 try {
                     audioMgr.mode = scoPrevMode
                 } catch (_: Exception) {
                 }
-                scoActive = false
-                scoDeviceName = ""
+                scoModeSet = false
             }
+            scoActive = false
+            scoDeviceName = ""
             PulseMediaService.resumeKeepAliveAudio()
             WatchMicService.stop(this)
         }
@@ -649,7 +488,6 @@ class MainActivity : FlutterActivity() {
 
     private fun startWatchAudioCapture(
         res: MethodChannel.Result,
-        keepScoOpen: Boolean = false,
         isConfirmation: Boolean = false
     ) {
         Thread {
@@ -662,6 +500,7 @@ class MainActivity : FlutterActivity() {
                 val sco = ensureWatchSco(audioMgr)
                 usedWatchMic = sco.usedWatch
                 val devName = sco.deviceName
+                WatchMicService.start(this)
 
                 if (usedWatchMic) {
                     PulseMediaService.updateStatusBanner(
@@ -718,8 +557,7 @@ class MainActivity : FlutterActivity() {
 
                 val scoInput = findBluetoothScoInput(audioMgr)
                 if (usedWatchMic && scoInput != null) {
-                    recorder.preferredDevice = scoInput
-                    usedWatchMic = true
+                    usedWatchMic = recorder.setPreferredDevice(scoInput)
                 }
 
                 val pcmOut = ByteArrayOutputStream()
@@ -733,6 +571,16 @@ class MainActivity : FlutterActivity() {
                 val silenceStopMs = if (isConfirmation) 750L else 1000L
 
                 recorder.startRecording()
+                if (usedWatchMic) {
+                    val routeDeadline = System.currentTimeMillis() + 500L
+                    while (recorder.routedDevice?.type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO &&
+                        System.currentTimeMillis() < routeDeadline
+                    ) {
+                        Thread.sleep(25L)
+                    }
+                    usedWatchMic = recorder.routedDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                    if (!usedWatchMic) Log.w(TAG, "AudioRecord did not route to watch microphone")
+                }
                 val startMs = System.currentTimeMillis()
                 var speechStarted = false
                 var speechMs = 0L
@@ -788,7 +636,7 @@ class MainActivity : FlutterActivity() {
                 val durationMs = (pcmBytes.size / 2L) * 1000L / sampleRate
                 Log.i(
                     TAG,
-                    "startWatchAudioCapture done usedWatchMic=$usedWatchMic ttsReady=$ttsReady " +
+                    "startWatchAudioCapture done usedWatchMic=$usedWatchMic " +
                         "durationMs=$durationMs gotSpeech=$speechStarted peakRms=${maxRms.toInt()}"
                 )
                 runOnUiThread {
@@ -797,7 +645,6 @@ class MainActivity : FlutterActivity() {
                             "wav" to wavBytes,
                             "deviceName" to devName,
                             "usedWatchMic" to usedWatchMic,
-                            "ttsReady" to ttsReady,
                             "sampleRate" to sampleRate,
                             "durationMs" to durationMs.toInt(),
                             "gotSpeech" to speechStarted,
@@ -817,304 +664,9 @@ class MainActivity : FlutterActivity() {
                 } catch (_: Exception) {
                 }
                 isRecordingWatchAudio = false
-                if (!keepScoOpen || !usedWatchMic) {
-                    releaseWatchSco()
-                }
+                releaseWatchSco()
             }
         }.start()
-    }
-
-    private fun speakTextOnWatch(
-        text: String,
-        keepScoOpen: Boolean,
-        playReadyBeep: Boolean,
-        res: MethodChannel.Result
-    ) {
-        Thread {
-            if (text.isBlank()) {
-                if (!keepScoOpen) releaseWatchSco()
-                runOnUiThread { res.success(false) }
-                return@Thread
-            }
-            val audioMgr = getSystemService(AUDIO_SERVICE) as AudioManager
-            var tempFile: File? = null
-            var spoken = false
-
-            try {
-                val sco = ensureWatchSco(audioMgr)
-                if (!sco.usedWatch) {
-                    Log.w(TAG, "speakTextOnWatch aborted: usedWatch=false")
-                    if (!keepScoOpen) releaseWatchSco()
-                    runOnUiThread { res.success(false) }
-                    return@Thread
-                }
-
-                PulseMediaService.updateStatusBanner("🔊 Konuşuyor...", text.take(40))
-                val engine = tts
-                Log.i(TAG, "speakTextOnWatch start ttsReady=$ttsReady len=${text.length} beep=$playReadyBeep")
-                if (engine != null && ttsReady) {
-                    val uttId = "watch_tts_${System.nanoTime()}"
-                    tempFile = File(cacheDir, "$uttId.wav")
-                    val latch = CountDownLatch(1)
-                    ttsLatches[uttId] = latch
-
-                    val synthStatus = engine.synthesizeToFile(text, Bundle(), tempFile, uttId)
-                    if (synthStatus == TextToSpeech.SUCCESS) {
-                        val completed = latch.await(4000L, TimeUnit.MILLISECONDS)
-                        val ok = ttsSuccess.remove(uttId) ?: false
-                        ttsLatches.remove(uttId)
-                        Log.i(TAG, "speakTextOnWatch synth completed=$completed ok=$ok fileLen=${tempFile.length()}")
-                        if (completed && ok && tempFile.exists() && tempFile.length() > 44L) {
-                            val parsed = parseWav(tempFile.readBytes())
-                            if (parsed != null && parsed.pcm.isNotEmpty()) {
-                                Log.i(
-                                    TAG,
-                                    "speakTextOnWatch parsed sr=${parsed.sampleRate} ch=${parsed.channels} pcm=${parsed.pcm.size}"
-                                )
-                                spoken = playPcmOnSco(
-                                    audioMgr = audioMgr,
-                                    sampleRate = parsed.sampleRate,
-                                    channels = parsed.channels,
-                                    pcm = parsed.pcm,
-                                    playReadyBeep = playReadyBeep
-                                )
-                            }
-                        }
-                    } else {
-                        Log.w(TAG, "speakTextOnWatch synthesizeToFile status=$synthStatus")
-                        ttsLatches.remove(uttId)
-                    }
-
-                    if (!spoken) {
-                        Log.w(TAG, "speakTextOnWatch falling back to engine.speak")
-                        val fallbackId = "watch_fb_${System.nanoTime()}"
-                        val fbLatch = CountDownLatch(1)
-                        ttsLatches[fallbackId] = fbLatch
-                        val params = Bundle().apply {
-                            putInt(
-                                TextToSpeech.Engine.KEY_PARAM_STREAM,
-                                AudioManager.STREAM_VOICE_CALL
-                            )
-                        }
-                        val status = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, fallbackId)
-                        if (status == TextToSpeech.SUCCESS) {
-                            fbLatch.await(5000L, TimeUnit.MILLISECONDS)
-                            spoken = ttsSuccess.remove(fallbackId) ?: true
-                            if (playReadyBeep) {
-                                playPcmOnSco(
-                                    audioMgr = audioMgr,
-                                    sampleRate = 16000,
-                                    channels = 1,
-                                    pcm = ByteArray(0),
-                                    playReadyBeep = true
-                                )
-                            }
-                        } else {
-                            ttsLatches.remove(fallbackId)
-                        }
-                    }
-                }
-            } catch (_: Exception) {
-                spoken = false
-            } finally {
-                try {
-                    tempFile?.delete()
-                } catch (_: Exception) {
-                }
-                if (!keepScoOpen) {
-                    releaseWatchSco()
-                }
-            }
-            runOnUiThread { res.success(spoken) }
-        }.start()
-    }
-
-    private fun playPcmOnSco(
-        audioMgr: AudioManager,
-        sampleRate: Int,
-        channels: Int,
-        pcm: ByteArray,
-        playReadyBeep: Boolean
-    ): Boolean {
-        val channelMask = if (channels <= 1) {
-            AudioFormat.CHANNEL_OUT_MONO
-        } else {
-            AudioFormat.CHANNEL_OUT_STEREO
-        }
-        val frameBytes = channels.coerceAtLeast(1) * 2
-        val minBuf = AudioTrack.getMinBufferSize(
-            sampleRate,
-            channelMask,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        if (minBuf <= 0) return false
-
-        val out = ByteArrayOutputStream()
-        // Lead-in silence so BT SCO DAC does not clip the first syllable
-        val leadSilenceFrames = (sampleRate * 140) / 1000
-        out.write(ByteArray(leadSilenceFrames * frameBytes))
-        if (pcm.isNotEmpty()) {
-            out.write(pcm)
-        }
-        if (playReadyBeep) {
-            val preGapFrames = (sampleRate * 90) / 1000
-            out.write(ByteArray(preGapFrames * frameBytes))
-            out.write(generateSoftBeepPcm(sampleRate, channels, freqHz = 980.0, durationMs = 80, amp = 5500))
-            val postGapFrames = (sampleRate * 100) / 1000
-            out.write(ByteArray(postGapFrames * frameBytes))
-        }
-
-        val allPcm = out.toByteArray()
-        if (allPcm.isEmpty()) return false
-        val totalFrames = allPcm.size / frameBytes
-        val expectedDurationMs = (totalFrames * 1000L) / sampleRate
-        val bufBytes = maxOf(minBuf * 2, frameBytes * 1024)
-
-        var track: AudioTrack? = null
-        return try {
-            track = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(channelMask)
-                        .build()
-                )
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .setBufferSizeInBytes(bufBytes)
-                .build()
-
-            val scoOut = findBluetoothScoOutput(audioMgr)
-            if (scoOut != null) {
-                track.preferredDevice = scoOut
-            }
-            Log.i(
-                TAG,
-                "playPcmOnSco sr=$sampleRate ch=$channels totalFrames=$totalFrames " +
-                    "expectedMs=$expectedDurationMs scoOut=${scoOut?.productName}"
-            )
-
-            track.play()
-            var offset = 0
-            while (offset < allPcm.size) {
-                val chunk = minOf(4096, allPcm.size - offset)
-                val written = track.write(allPcm, offset, chunk)
-                if (written <= 0) break
-                offset += written
-            }
-
-            val deadline = System.currentTimeMillis() + expectedDurationMs + 900L
-            while (System.currentTimeMillis() < deadline) {
-                val playedFrames = track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
-                if (playedFrames >= totalFrames) break
-                Thread.sleep(25)
-            }
-            Log.i(
-                TAG,
-                "playPcmOnSco finished playedFrames=${track.playbackHeadPosition.toLong() and 0xFFFFFFFFL} / $totalFrames"
-            )
-            Thread.sleep(120L)
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "playPcmOnSco exception: ${e.message}")
-            false
-        } finally {
-            try {
-                track?.pause()
-                track?.flush()
-                track?.stop()
-            } catch (_: Exception) {
-            }
-            try {
-                track?.release()
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    private fun generateSoftBeepPcm(
-        sampleRate: Int,
-        channels: Int,
-        freqHz: Double,
-        durationMs: Int,
-        amp: Int
-    ): ByteArray {
-        val totalSamples = (sampleRate * durationMs) / 1000
-        val fadeSamples = ((sampleRate * 10) / 1000).coerceAtLeast(1)
-        val chCount = channels.coerceAtLeast(1)
-        val buf = ByteArray(totalSamples * chCount * 2)
-        for (i in 0 until totalSamples) {
-            var env = 1.0
-            if (i < fadeSamples) {
-                env = i.toDouble() / fadeSamples
-            } else if (i > totalSamples - fadeSamples) {
-                env = (totalSamples - i).toDouble().coerceAtLeast(0.0) / fadeSamples
-            }
-            val sampleVal = (sin(2.0 * PI * freqHz * i / sampleRate) * amp * env).toInt()
-                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-            val lo = (sampleVal and 0xFF).toByte()
-            val hi = ((sampleVal shr 8) and 0xFF).toByte()
-            val base = i * chCount * 2
-            for (c in 0 until chCount) {
-                buf[base + c * 2] = lo
-                buf[base + c * 2 + 1] = hi
-            }
-        }
-        return buf
-    }
-
-    private fun parseWav(bytes: ByteArray): ParsedWav? {
-        if (bytes.size < 44) return null
-        fun readU16(off: Int): Int =
-            (bytes[off].toInt() and 0xFF) or ((bytes[off + 1].toInt() and 0xFF) shl 8)
-        fun readU32(off: Int): Int =
-            (bytes[off].toInt() and 0xFF) or
-                ((bytes[off + 1].toInt() and 0xFF) shl 8) or
-                ((bytes[off + 2].toInt() and 0xFF) shl 16) or
-                ((bytes[off + 3].toInt() and 0xFF) shl 24)
-
-        val riff = String(bytes, 0, 4, Charsets.US_ASCII)
-        val wave = String(bytes, 8, 4, Charsets.US_ASCII)
-        if (riff != "RIFF" || wave != "WAVE") return null
-
-        var audioFormat = 1
-        var channels = 1
-        var sampleRate = 16000
-        var bitsPerSample = 16
-        var dataStart = -1
-        var dataSize = 0
-        var pos = 12
-
-        while (pos + 8 <= bytes.size) {
-            val id = String(bytes, pos, 4, Charsets.US_ASCII)
-            val chunkSize = readU32(pos + 4).coerceAtLeast(0)
-            val payloadPos = pos + 8
-            if (payloadPos > bytes.size) break
-
-            if (id == "fmt " && payloadPos + 16 <= bytes.size) {
-                audioFormat = readU16(payloadPos)
-                channels = readU16(payloadPos + 2)
-                sampleRate = readU32(payloadPos + 4)
-                bitsPerSample = readU16(payloadPos + 14)
-            } else if (id == "data") {
-                dataStart = payloadPos
-                dataSize = minOf(chunkSize, bytes.size - payloadPos)
-                break
-            }
-            pos = payloadPos + chunkSize + (chunkSize and 1)
-        }
-
-        if (audioFormat != 1 || bitsPerSample != 16 || dataStart < 0 || dataSize <= 0) {
-            return null
-        }
-        val pcm = bytes.copyOfRange(dataStart, dataStart + dataSize)
-        return ParsedWav(sampleRate = sampleRate, channels = channels, pcm = pcm)
     }
 
     private fun encodeWav(pcm: ByteArray, sampleRate: Int): ByteArray {
@@ -1171,13 +723,6 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         PulseMediaService.onCommand = null
-        try {
-            tts?.stop()
-            tts?.shutdown()
-        } catch (_: Exception) {
-        }
-        tts = null
-        ttsReady = false
         releaseWatchSco()
         super.onDestroy()
     }

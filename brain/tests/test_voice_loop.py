@@ -308,3 +308,153 @@ async def test_voice_loop_ignores_low_ambient_noise_without_calling_stt() -> Non
 
     assert stt.prompts == []
     assert agent.calls == []
+
+
+async def test_voice_loop_auto_recovers_mic_on_headphone_hotplug_or_stall() -> None:
+    class _HotplugMic:
+        def __init__(self) -> None:
+            self._pre_frames: list[np.ndarray | None] = [None, None]
+            self._post_frames = _silence(2) + _sine_frames(6) + _silence(8)
+            self.reopened = 0
+            self._stalled = True
+
+        async def __aenter__(self) -> _HotplugMic:
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            return None
+
+        def drain(self) -> None:
+            return None
+
+        def needs_reopen(self) -> str | None:
+            return "device_changed" if self._stalled else None
+
+        async def areopen(self) -> bool:
+            self.reopened += 1
+            self._stalled = False
+            return True
+
+        async def read(self) -> np.ndarray:
+            if self._stalled:
+                await asyncio.sleep(0.25)
+                return np.zeros(1280, dtype=np.int16)
+            if not self._post_frames:
+                raise asyncio.CancelledError()
+            return self._post_frames.pop(0)
+
+    mic = _HotplugMic()
+    stt = _FakeSTT(["Hey KhaOS, sesi 50 yap"])
+    agent = _FakeAgent()
+    tts = _FakeTTS()
+    settings = BrainSettings(wake_mode="whisper", wake_silence_ms=500, silence_ms=800)
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_voice(
+            agent,  # type: ignore[arg-type]
+            settings,
+            use_wake=True,
+            use_ptt=False,
+            tts=tts,
+            mic_factory=lambda: mic,
+            stt_override=stt,
+        )
+
+    assert mic.reopened == 1
+    assert agent.calls == ["sesi 50 yap"]
+
+
+def test_mic_stream_needs_reopen_detects_topology_and_stall() -> None:
+    from khaos_brain.audio.mic import MicStream
+
+    sigs = [
+        ("cap-laptop", "cap-laptop", "ren-spk", "ren-spk", 2),
+        ("cap-headset", "cap-headset", "ren-headset", "ren-headset", 4),
+    ]
+    mic = MicStream(topology_fn=lambda: sigs[0])
+
+    class _DummySDStream:
+        active = True
+        device = 0
+
+        def stop(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    t0 = 100.0
+    mic._stream = _DummySDStream()
+    mic._last_frame_at = t0
+    mic._topology_sig = sigs[0]
+    mic._last_topology_check_at = t0
+
+    assert mic.needs_reopen(now=t0 + 0.5) is None
+    # Frame stall >= 1.2s
+    assert mic.needs_reopen(now=t0 + 1.5) == "frame_stall"
+
+    # Fresh frame, but audio topology changed (headphone plugged in)
+    mic._last_frame_at = t0 + 1.8
+    mic._topology_fn = lambda: sigs[1]
+    assert mic.needs_reopen(now=t0 + 2.0) == "device_changed"
+
+
+async def test_voice_loop_session_lifecycle_hey_khaos_then_khaos_then_close() -> None:
+    def _utt() -> list[np.ndarray]:
+        return _silence(3) + _sine_frames(6) + _silence(10)
+
+    # 7 utterances covering the complete user scenario:
+    # 1. "KhaOS YouTube'u aç" BEFORE "Hey KhaOS" -> ignored!
+    # 2. "Hey KhaOS" -> says "Efendim?", starts session, keeps listening ->
+    # 3. "YouTube'u aç" -> runs!
+    # 4. "KhaOS Chrome'u aç" -> runs without "Hey"!
+    # 5. "Khoas" -> says "Efendim?", keeps listening ->
+    # 6. "sesi 30 yap" -> runs!
+    # 7. "KhaOS kendini kapat" -> closes session ("Tamam, beklemedeyim.")!
+    # 8. "KhaOS Spotify aç" AFTER session closed -> ignored again!
+    frames = _utt() * 8
+    stt = _FakeSTT(
+        [
+            "KhaOS YouTube'u aç",
+            "Hey KhaOS",
+            "YouTube'u aç",
+            "KhaOS Chrome'u aç",
+            "Khoas",
+            "sesi 30 yap",
+            "KhaOS kendini kapat",
+            "KhaOS Spotify aç",
+        ]
+    )
+    agent = _FakeAgent()
+    tts = _FakeTTS()
+    settings = BrainSettings(
+        wake_mode="whisper",
+        wake_silence_ms=500,
+        silence_ms=650,
+        wake_ack_phrase="Efendim?",
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_voice(
+            agent,  # type: ignore[arg-type]
+            settings,
+            use_wake=True,
+            use_ptt=False,
+            tts=tts,
+            mic_factory=lambda: _FakeMic(frames),
+            stt_override=stt,
+        )
+
+    assert agent.calls == [
+        "YouTube'u aç",
+        "Chrome'u aç",
+        "sesi 30 yap",
+    ]
+    assert tts.spoken == [
+        "Efendim?",
+        "yanıt: YouTube'u aç",
+        "yanıt: Chrome'u aç",
+        "Efendim?",
+        "yanıt: sesi 30 yap",
+        "Tamam, beklemedeyim.",
+    ]

@@ -66,3 +66,24 @@ def test_vad_immediate_speech_does_not_corrupt_noise_floor() -> None:
     assert det.threshold == 240.0
     assert det.finished is True
     assert det.got_speech is True
+
+
+def test_vad_hysteresis_does_not_cut_off_soft_trailing_syllables() -> None:
+    # Simulate background noise ~220 RMS (onset threshold ~484), loud wake start, then softer trailing words (~350 RMS)
+    det = EndpointDetector(silence_ms=500, max_s=5.0, min_speech_ms=240)
+    ambient = _sine_frames(3, amp=310)      # RMS ~219 -> noise_floor ~219, onset threshold ~482, sustain ~317
+    loud_start = _sine_frames(4, amp=1800)  # "Hey KhaOS YouTube" (RMS ~1272)
+    brief_pause = _silence(4)               # 320 ms natural word gap (< 500 ms)
+    soft_tail = _sine_frames(5, amp=520)    # "'u kapat" (RMS ~367: below onset 482, above sustain 317!)
+    end_silence = _silence(8)               # 640 ms end silence
+
+    sequence = ambient + loud_start + brief_pause + soft_tail + end_silence
+    stopped_idx = None
+    for idx, frame in enumerate(sequence):
+        if det.feed(frame):
+            stopped_idx = idx
+            break
+
+    assert det.got_speech is True
+    # Must NOT cut off before soft_tail finishes (index >= 3 + 4 + 4 + 5 = 16)
+    assert stopped_idx is not None and stopped_idx >= 16

@@ -40,8 +40,13 @@ class EndpointDetector:
 
     @property
     def threshold(self) -> float:
-        """Current RMS speech detection threshold."""
+        """Current RMS speech onset detection threshold."""
         return min(max(self._noise_floor * 2.2, 240.0), 700.0)
+
+    @property
+    def sustain_threshold(self) -> float:
+        """Lower hysteresis RMS threshold to keep active speech from cutting off on soft syllables."""
+        return min(max(self._noise_floor * 1.45, 160.0), 380.0)
 
     def feed(self, frame: np.ndarray) -> bool:
         """Process one int16 PCM frame; return True when utterance recording ends."""
@@ -54,13 +59,14 @@ class EndpointDetector:
 
         rms = float(np.sqrt(np.mean(arr.astype(np.float32) ** 2))) if arr.size else 0.0
 
-        if len(self._noise_samples) < self._calib_target:
+        if not self._speech_started and len(self._noise_samples) < self._calib_target:
             # Avoid corrupting initial noise floor if speech begins immediately
-            if rms < 400.0:
+            if rms < 300.0:
                 self._noise_samples.append(rms)
                 self._noise_floor = float(np.median(self._noise_samples))
 
-        active = rms >= self.threshold
+        cutoff = self.sustain_threshold if self._speech_started else self.threshold
+        active = rms >= cutoff
         if active:
             self._speech_started = True
             self._speech_ms += self._frame_ms
