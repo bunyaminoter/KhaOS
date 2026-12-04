@@ -51,10 +51,17 @@ class FakeConversation(Conversation):
 class FakeLLMProvider(LLMProvider):
     """Fake LLMProvider returning scripted LLMResponse items in order."""
 
-    def __init__(self, responses: Sequence[LLMResponse] = ()) -> None:
+    def __init__(
+        self,
+        responses: Sequence[LLMResponse] = (),
+        *,
+        vision_reply: str = "Ekranda kod editörü görünüyor.",
+    ) -> None:
         self._responses = list(responses)
+        self._vision_reply = vision_reply
         self.recorded_tool_results: list[list[tuple[ToolCall, dict[str, Any]]]] = []
         self.recorded_users: list[str] = []
+        self.recorded_vision_calls: list[tuple[str, str]] = []
         self.conversations: list[FakeConversation] = []
 
     def new_conversation(self, system_prompt: str, tools: list[ToolSpec]) -> FakeConversation:
@@ -67,3 +74,12 @@ class FakeLLMProvider(LLMProvider):
         )
         self.conversations.append(conv)
         return conv
+
+    async def analyze_image(
+        self,
+        prompt: str,
+        image_b64: str,
+        mime_type: str = "image/png",
+    ) -> str:
+        self.recorded_vision_calls.append((prompt, mime_type))
+        return self._vision_reply

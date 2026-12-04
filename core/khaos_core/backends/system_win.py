@@ -462,3 +462,9 @@ class WindowsSystemBackend:
         if saw_window:
             raise RuntimeError("WhatsApp odaklanamadı; yanlış pencereye tuş gönderilmedi.")
         raise RuntimeError("WhatsApp penceresi bulunamadı; mesaj gönderilmedi.")
+
+    def capture_screen(self, max_width: int = 1280) -> dict[str, Any]:
+        """Capture the primary monitor as a resized base64 PNG image."""
+        from khaos_core.backends.screen_win import capture_primary_screen_png
+
+        return capture_primary_screen_png(max_width=max_width)

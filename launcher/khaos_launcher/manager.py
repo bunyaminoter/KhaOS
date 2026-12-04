@@ -19,7 +19,7 @@ from khaos_launcher.paths import (
     find_ollama_exe,
     get_logs_dir,
     get_venv_python,
-    read_brain_ollama_config,
+    read_brain_llm_config,
     read_core_health_url,
 )
 
@@ -161,8 +161,8 @@ class ServiceManager:
             self._set_state("starting")
 
             try:
-                ollama_url, _ = read_brain_ollama_config()
-                if not self._http_ok(f"{ollama_url}/api/tags"):
+                provider, ollama_url, _ = read_brain_llm_config()
+                if provider == "ollama" and not self._http_ok(f"{ollama_url}/api/tags"):
                     ollama_exe = find_ollama_exe()
                     if ollama_exe is None:
                         raise RuntimeError("Ollama bulunamadı. Lütfen Ollama'yı kurun.")
@@ -235,8 +235,9 @@ class ServiceManager:
             self._core_proc = None
             self._owns_core = False
 
-            ollama_url, ollama_model = read_brain_ollama_config()
-            self._unload(ollama_url, ollama_model)
+            provider, ollama_url, ollama_model = read_brain_llm_config()
+            if provider == "ollama" or self._owns_ollama:
+                self._unload(ollama_url, ollama_model)
 
             if self._owns_ollama:
                 _terminate_process(self._ollama_proc, "ollama")

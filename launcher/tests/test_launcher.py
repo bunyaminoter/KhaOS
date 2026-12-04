@@ -113,6 +113,62 @@ def test_service_manager_start_and_stop_unloads_ollama(tmp_path: Path, monkeypat
     assert states == ["starting", "running", "stopped"]
 
 
+def test_service_manager_skips_ollama_for_gemini_provider(tmp_path: Path, monkeypatch) -> None:
+    import json
+
+    repo = _make_fake_repo(tmp_path / "repo")
+    cfg_dir = tmp_path / "cfg"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / "brain.json").write_text(
+        json.dumps({"provider": "gemini", "gemini_model": "gemini-3.5-flash"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("KHAOS_CONFIG_DIR", str(cfg_dir))
+
+    spawned: list[list[str]] = []
+    procs: list[_FakeProc] = []
+    probed_urls: list[str] = []
+    unloaded: list[tuple[str, str]] = []
+
+    def fake_popen(cmd, **kwargs):
+        spawned.append(list(cmd))
+        proc = _FakeProc(pid=200 + len(procs))
+        procs.append(proc)
+        return proc
+
+    def fake_http_ok(url: str) -> bool:
+        probed_urls.append(url)
+        if "11434" in url:
+            raise AssertionError("Should not probe Ollama when provider is gemini")
+        if "/health" in url:
+            return any("khaos_core" in " ".join(c) for c in spawned)
+        return False
+
+    def fake_unload(url: str, model: str) -> bool:
+        unloaded.append((url, model))
+        return True
+
+    mgr = ServiceManager(
+        repo,
+        popen_fn=fake_popen,
+        http_ok_fn=fake_http_ok,
+        unload_fn=fake_unload,
+        brain_startup_check_s=0.0,
+    )
+
+    assert mgr.start_all() is True
+    assert mgr.state == "running"
+    assert len(spawned) == 2
+    assert "khaos_core" in " ".join(spawned[0])
+    assert "khaos_brain" in " ".join(spawned[1])
+    assert not any("11434" in url for url in probed_urls)
+
+    mgr.stop_all()
+    assert mgr.state == "stopped"
+    assert all(p.terminated for p in procs)
+    assert unloaded == []
+
+
 def test_service_manager_detects_early_brain_crash(tmp_path: Path, monkeypatch) -> None:
     repo = _make_fake_repo(tmp_path / "repo")
     monkeypatch.setenv("KHAOS_CONFIG_DIR", str(tmp_path / "cfg"))

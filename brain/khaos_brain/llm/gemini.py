@@ -163,7 +163,7 @@ class GeminiProvider(LLMProvider):
         self,
         *,
         api_key: str,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.5-flash",
         timeout_s: float = 60.0,
         transport: httpx.AsyncBaseTransport | None = None,
         client: httpx.AsyncClient | None = None,
@@ -183,3 +183,62 @@ class GeminiProvider(LLMProvider):
             system_prompt=system_prompt,
             tools=tools,
         )
+
+    async def analyze_image(
+        self,
+        prompt: str,
+        image_b64: str,
+        mime_type: str = "image/png",
+    ) -> str:
+        """Analyze a screenshot or image using Gemini's native multimodal vision API."""
+        url = f"{_GEMINI_API_BASE}/{self._model}:generateContent"
+        headers = {
+            "x-goog-api-key": self._api_key,
+            "Content-Type": "application/json",
+        }
+        body: dict[str, Any] = {
+            "systemInstruction": {
+                "parts": [
+                    {
+                        "text": (
+                            "Kullanıcının bilgisayar ekran görüntüsünü Türkçe olarak, kısa ve net açıkla. "
+                            "Hata varsa sebebini ve kısa çözümünü söyle."
+                        )
+                    }
+                ]
+            },
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"text": prompt},
+                        {"inlineData": {"mimeType": mime_type, "data": image_b64}},
+                    ],
+                }
+            ],
+            "generationConfig": {"temperature": 0.2},
+        }
+        try:
+            resp = await self._client.post(url, headers=headers, json=body)
+        except (httpx.ConnectError, httpx.TimeoutException, httpx.RequestError) as exc:
+            raise LLMUnavailableError("Gemini API'ye ulaşılamadı.") from exc
+
+        if resp.status_code >= 400:
+            raise LLMError(f"Gemini HTTP {resp.status_code}: {resp.text[:300]}")
+
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise LLMError(f"Gemini geçersiz JSON döndürdü: {exc}") from exc
+
+        candidates = data.get("candidates") or []
+        content = candidates[0].get("content") if candidates and isinstance(candidates[0], dict) else None
+        if not isinstance(content, dict):
+            raise LLMError("Gemini görme yanıtı alınamadı.")
+
+        parts = [
+            p["text"].strip()
+            for p in (content.get("parts") or [])
+            if isinstance(p, dict) and isinstance(p.get("text"), str) and p["text"].strip()
+        ]
+        return "\n".join(parts) if parts else "Ekranda belirgin bir içerik algılanamadı."

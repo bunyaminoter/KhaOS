@@ -160,12 +160,14 @@ class OllamaProvider(LLMProvider):
         *,
         base_url: str = "http://127.0.0.1:11434",
         model: str = "qwen2.5:7b",
+        vision_model: str = "llama3.2-vision",
         timeout_s: float = 60.0,
         transport: httpx.AsyncBaseTransport | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._model = model
+        self._vision_model = vision_model
         self._client = client or httpx.AsyncClient(
             timeout=timeout_s,
             transport=transport,
@@ -179,3 +181,50 @@ class OllamaProvider(LLMProvider):
             system_prompt=system_prompt,
             tools=tools,
         )
+
+    async def analyze_image(
+        self,
+        prompt: str,
+        image_b64: str,
+        mime_type: str = "image/png",
+    ) -> str:
+        """Analyze a screenshot via local Ollama vision model, with clear setup hint if missing."""
+        payload = {
+            "model": self._vision_model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "Ekran görüntüsünü Türkçe, kısa ve anlaşılır şekilde özetle.",
+                },
+                {
+                    "role": "user",
+                    "content": prompt,
+                    "images": [image_b64],
+                },
+            ],
+            "stream": False,
+            "options": {"temperature": 0.2, "num_predict": 220},
+        }
+        url = f"{self._base_url}/api/chat"
+        try:
+            resp = await self._client.post(url, json=payload)
+        except (httpx.ConnectError, httpx.TimeoutException, httpx.RequestError) as exc:
+            raise LLMUnavailableError(
+                f"Ollama'ya ulaşılamadı ({self._base_url}): ollama serve çalışıyor mu?"
+            ) from exc
+
+        if resp.status_code == 404:
+            return (
+                f"Yerel görme modeli ('{self._vision_model}') yüklü değil. "
+                f"'ollama pull {self._vision_model}' çalıştırın veya Gemini sağlayıcısına geçin."
+            )
+        if resp.status_code >= 400:
+            raise LLMError(f"Ollama Vision HTTP {resp.status_code}: {resp.text[:300]}")
+
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise LLMError(f"Ollama geçersiz JSON döndürdü: {exc}") from exc
+
+        content = (data.get("message") or {}).get("content")
+        return content.strip() if isinstance(content, str) and content.strip() else "Ekran görüntüsü yorumlanamadı."

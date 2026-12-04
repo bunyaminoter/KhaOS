@@ -10,14 +10,17 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from khaos_brain.config import BrainSettings
+from khaos_brain.integrations.google_workspace import GoogleWorkspaceClient
 from khaos_brain.llm.base import Conversation, LLMError, LLMProvider, LLMUnavailableError, ToolCall
-from khaos_brain.tools import ToolSpec, build_tool_specs, decode_name
+from khaos_brain.memory import MemoryStore
+from khaos_brain.tools import ToolSpec, build_tool_specs, decode_name, encode_name
 
 logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (
-    "Sen KhaOS'sun, kullanıcının Windows bilgisayarını kontrol eden sesli asistansın. "
-    "Yanıtların sesli okunacak: ÇOK KISA ve öz ol (en fazla 1 kısa cümle, 2-6 kelime). "
+    "Sen KhaOS'sun, kullanıcının Windows bilgisayarını kontrol eden sesli asistansın. Daima yalnızca Türkçe cevap ver. "
+    "Yanıtların sesli okunacak: normal komutlarda ÇOK KISA ve öz ol (en fazla 1 kısa cümle, 2-6 kelime). "
+    "Bilgi/özet/ekran/hafıza sorularında da gereksiz uzatma, en fazla 2-3 kısa ve net cümleyle özetle. "
     "Örnek: 'Müzik açıldı.', 'Durduruldu.', 'Mesaj gönderildi.', 'Ses yüzde 50.', 'Spotify açıldı.'. "
     "ASLA link/URL, markdown, uzun açıklama veya 'Başka bir şey yapmak ister misiniz?' gibi ek sorular söyleme. "
     "Bilgisayarda işlem gerektiren her istekte araçları kullan, sonuç uydurma. "
@@ -28,6 +31,9 @@ SYSTEM_PROMPT = (
     "WhatsApp mesajı göndermek için whatsapp__send_message (rehber için whatsapp__contacts_list / whatsapp__contact_save) kullan. "
     "WhatsApp mesaj metnini (text) kullanıcının söylediği kelimelerle BİREBİR aynı yaz; asla 'selam' yerine 'Merhaba!' veya farklı kelimeler uydurma. "
     "Kullanıcı mesaj içeriğini söylemediyse whatsapp__send_message çağırma, kısaca 'Ne yazmamı istersin?' diye sor. "
+    "Ekranda ne olduğunu görmek, hata okumak veya görseli yorumlamak için vision__analyze_screen(question=...) kullan. "
+    "Kalıcı not/görev/bilgi kaydetmek için memory__save; geçmiş konuşmaları, 'dün ne yapmıştık?' gibi önceki işlemleri veya notları hatırlamak için memory__search / memory__recent kullan (gerekirse hatırladığın bilgiye göre uygulama/araç da çalıştır). "
+    "Mail özeti için google__mail_summary, takvim için google__calendar_today, günlük özet/sabah brifingi için google__daily_briefing kullan. "
     "Müzik/video durdurmak, duraklatmak veya devam ettirmek için media__stop veya media__play_pause aracını çağır; asla araç adını düz metin olarak yazma. "
     "Uygun araç yoksa veya komut anlaşılmadıysa asla başka uygulama açma ya da sonuç uydurma; kısaca bunu yapamayacağını veya tekrar etmesini söyle. "
     "Kullanıcı bir işlem istediğinde (ör. WhatsApp mesajı gönderme, bilgisayarı kapatma/uykuya alma) asla kendin metinle onay isteme veya ne yapacağını anlatma; her zaman doğrudan ilgili aracı çağır, onay akışını sistem otomatik yönetir. "
@@ -596,7 +602,7 @@ _FILLER_FRAGMENTS = (
 )
 
 
-def clean_spoken_reply(text: str) -> str:
+def clean_spoken_reply(text: str, *, max_chars: int = 95) -> str:
     """Keep spoken TTS replies short by removing URLs, markdown, and trailing filler."""
     cleaned = _MD_LINK_RE.sub("", text)
     cleaned = _BARE_URL_RE.sub("", cleaned)
@@ -617,22 +623,198 @@ def clean_spoken_reply(text: str) -> str:
 
     if not kept:
         return cleaned.rstrip(": ")
-    if len(kept) > 1 and sum(len(p) for p in kept) > 95:
-        return kept[0]
+    if len(kept) > 1 and sum(len(p) for p in kept) > max_chars:
+        if max_chars <= 95:
+            return kept[0]
+        trimmed_parts: list[str] = []
+        total = 0
+        for p in kept:
+            if trimmed_parts and total + len(p) > max_chars:
+                break
+            trimmed_parts.append(p)
+            total += len(p) + 1
+        return " ".join(trimmed_parts).strip()
     return " ".join(kept).strip()
+
+
+def _brain_native_specs(*, include_vision: bool = True) -> list[ToolSpec]:
+    """Build ToolSpec definitions for Brain-local Memory, Vision, and Google Workspace tools."""
+    specs: list[ToolSpec] = [
+        ToolSpec(
+            action_name="memory.save",
+            name_encoded=encode_name("memory.save"),
+            description="Save a persistent note, task, or fact into local SQLite memory.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "content": {"type": "string", "description": "Text to remember."},
+                    "kind": {
+                        "type": "string",
+                        "enum": ["note", "task", "fact"],
+                        "description": "Entry type: note, task, or fact.",
+                    },
+                    "title": {"type": "string", "description": "Optional short title."},
+                    "tags": {"type": "string", "description": "Optional space-separated keywords."},
+                },
+                "required": ["content"],
+            },
+            dangerous=False,
+        ),
+        ToolSpec(
+            action_name="memory.search",
+            name_encoded=encode_name("memory.search"),
+            description="Search past interactions, saved notes, tasks, and facts in local SQLite FTS5 memory.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Keywords to search."},
+                    "kind": {
+                        "type": "string",
+                        "description": "Optional filter: note, task, fact, or episode.",
+                    },
+                    "limit": {"type": "integer", "description": "Max items to return (default 8)."},
+                },
+                "required": ["query"],
+            },
+            dangerous=False,
+        ),
+        ToolSpec(
+            action_name="memory.recent",
+            name_encoded=encode_name("memory.recent"),
+            description="List recent voice/text interactions and notes from today or yesterday.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "days": {"type": "integer", "description": "Lookback days (default 2)."},
+                    "kind": {"type": "string", "description": "Optional filter: episode, note, task, fact."},
+                    "limit": {"type": "integer", "description": "Max items to return (default 12)."},
+                },
+            },
+            dangerous=False,
+        ),
+        ToolSpec(
+            action_name="memory.delete",
+            name_encoded=encode_name("memory.delete"),
+            description="Delete a specific memory item by numeric ID.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "memory_id": {"type": "integer", "description": "Numeric ID of memory row."},
+                },
+                "required": ["memory_id"],
+            },
+            dangerous=False,
+        ),
+        ToolSpec(
+            action_name="google.mail_summary",
+            name_encoded=encode_name("google.mail_summary"),
+            description="Fetch recent/unread Gmail emails (sender, subject, snippet) to summarize for the user.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "limit": {"type": "integer", "description": "Max emails (default 8)."},
+                    "unread_only": {"type": "boolean", "description": "Unread emails only (default true)."},
+                },
+            },
+            dangerous=False,
+        ),
+        ToolSpec(
+            action_name="google.calendar_today",
+            name_encoded=encode_name("google.calendar_today"),
+            description="Fetch upcoming Google Calendar events for today or next N days.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "days": {"type": "integer", "description": "Days ahead (default 1)."},
+                },
+            },
+            dangerous=False,
+        ),
+        ToolSpec(
+            action_name="google.daily_briefing",
+            name_encoded=encode_name("google.daily_briefing"),
+            description="Compile daily briefing combining Google Calendar events, unread Gmail, and open local tasks/notes.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "days": {"type": "integer", "description": "Calendar horizon in days (default 1)."},
+                },
+            },
+            dangerous=False,
+        ),
+    ]
+    if include_vision:
+        specs.append(
+            ToolSpec(
+                action_name="vision.analyze_screen",
+                name_encoded=encode_name("vision.analyze_screen"),
+                description="Capture the current PC screen and visually analyze what is visible (errors, apps, text, images).",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "question": {
+                            "type": "string",
+                            "description": "What the user asked about the screen.",
+                        },
+                    },
+                    "required": ["question"],
+                },
+                dangerous=False,
+            )
+        )
+    return specs
+
+
+_BRAIN_NATIVE_ACTION_NAMES = frozenset(
+    {
+        "memory.save",
+        "memory.search",
+        "memory.recent",
+        "memory.delete",
+        "vision.analyze_screen",
+        "google.mail_summary",
+        "google.calendar_today",
+        "google.daily_briefing",
+    }
+)
+_EXTENDED_REPLY_ACTIONS = frozenset(
+    {
+        "vision.analyze_screen",
+        "memory.search",
+        "memory.recent",
+        "google.mail_summary",
+        "google.calendar_today",
+        "google.daily_briefing",
+    }
+)
 
 
 class Agent:
     """Orchestrates user turns, LLM tool calls, Core dispatch, and confirmations."""
 
-    def __init__(self, core: CoreBridge, provider: LLMProvider, settings: BrainSettings) -> None:
+    def __init__(
+        self,
+        core: CoreBridge,
+        provider: LLMProvider,
+        settings: BrainSettings,
+        *,
+        memory: MemoryStore | None = None,
+        google: GoogleWorkspaceClient | None = None,
+    ) -> None:
         self._core = core
         self._provider = provider
         self._settings = settings
+        self._memory = memory if memory is not None else (MemoryStore() if settings.memory_enabled else None)
+        self._google = google if google is not None else GoogleWorkspaceClient()
         self._specs_by_encoded: dict[str, ToolSpec] = {}
         self._conversation: Conversation | None = None
         self._pending: PendingConfirmation | None = None
         self._pending_created_at: float = 0.0
+
+    @property
+    def memory(self) -> MemoryStore | None:
+        """Local SQLite memory store, if enabled."""
+        return self._memory
 
     @property
     def tool_specs(self) -> list[ToolSpec]:
@@ -655,12 +837,125 @@ class Agent:
         return self._pending_created_at
 
     async def start(self) -> None:
-        """Fetch Core action schemas and initialize the LLM conversation."""
+        """Fetch Core action schemas, attach Brain-native tools, and initialize the LLM conversation."""
         schemas = await self._core.list_actions()
+        core_names = {str(s.get("name") or "") for s in schemas if isinstance(s, dict)}
         specs = build_tool_specs(schemas)
+        native_specs = _brain_native_specs(include_vision=("system.capture_screen" in core_names))
+        for nspec in native_specs:
+            if nspec.action_name.startswith("memory.") and self._memory is None:
+                continue
+            if nspec.name_encoded not in {s.name_encoded for s in specs}:
+                specs.append(nspec)
         self._specs_by_encoded = {spec.name_encoded: spec for spec in specs}
         self._conversation = self._provider.new_conversation(SYSTEM_PROMPT, specs)
         logger.info("Agent initialized with %d tools", len(specs))
+
+    def _record_episode_safe(
+        self,
+        user_text: str,
+        reply_text: str,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> None:
+        if self._memory is None or not user_text.strip() or not reply_text.strip():
+            return
+        try:
+            self._memory.record_episode(user_text, reply_text, tools=tools)
+        except Exception as exc:
+            logger.debug("Memory episode save skipped: %s", exc)
+
+    async def _execute_brain_tool(self, action_name: str, args: dict[str, Any]) -> dict[str, Any]:
+        """Execute Brain-local Memory, Vision, and Google Workspace tools."""
+        if action_name == "memory.save":
+            if self._memory is None:
+                return {"ok": False, "error": {"code": "disabled", "message": "Yerel hafıza devre dışı."}}
+            saved = self._memory.save(
+                str(args.get("content") or ""),
+                kind=str(args.get("kind") or "note"),
+                title=str(args.get("title") or ""),
+                tags=str(args.get("tags") or ""),
+            )
+            return {"ok": True, "data": saved}
+
+        if action_name == "memory.search":
+            if self._memory is None:
+                return {"ok": False, "error": {"code": "disabled", "message": "Yerel hafıza devre dışı."}}
+            hits = self._memory.search(
+                str(args.get("query") or ""),
+                kind=str(args.get("kind") or ""),
+                limit=int(args.get("limit") or 8),
+            )
+            return {"ok": True, "data": {"count": len(hits), "items": hits}}
+
+        if action_name == "memory.recent":
+            if self._memory is None:
+                return {"ok": False, "error": {"code": "disabled", "message": "Yerel hafıza devre dışı."}}
+            hits = self._memory.recent(
+                days=int(args.get("days") or 2),
+                kind=str(args.get("kind") or ""),
+                limit=int(args.get("limit") or 12),
+            )
+            return {"ok": True, "data": {"count": len(hits), "items": hits}}
+
+        if action_name == "memory.delete":
+            if self._memory is None:
+                return {"ok": False, "error": {"code": "disabled", "message": "Yerel hafıza devre dışı."}}
+            deleted = self._memory.delete(int(args.get("memory_id") or 0))
+            return {"ok": True, "data": {"deleted": deleted}}
+
+        if action_name == "vision.analyze_screen":
+            question = str(args.get("question") or "Ekranda ne var? Kısa ve net Türkçe açıkla.").strip()
+            cap = await self._core.call("system.capture_screen", {"max_width": 1280})
+            if not cap.get("ok"):
+                return cap
+            data = cap.get("data") or {}
+            b64 = str(data.get("image_b64") or "")
+            mime = str(data.get("mime_type") or "image/png")
+            if not b64:
+                return {"ok": False, "error": {"code": "capture_empty", "message": "Ekran görüntüsü alınamadı."}}
+            if not hasattr(self._provider, "analyze_image"):
+                return {
+                    "ok": False,
+                    "error": {"code": "unsupported", "message": "Etkin yapay zekâ sağlayıcısı görsel analizi desteklemiyor."},
+                }
+            analysis = await self._provider.analyze_image(question, b64, mime_type=mime)
+            return {
+                "ok": True,
+                "data": {
+                    "analysis": analysis,
+                    "width": data.get("width"),
+                    "height": data.get("height"),
+                },
+            }
+
+        if action_name == "google.mail_summary":
+            res = await self._google.list_messages(
+                limit=int(args.get("limit") or 8),
+                unread_only=bool(args.get("unread_only", True)),
+            )
+            return {"ok": True, "data": res}
+
+        if action_name == "google.calendar_today":
+            res = await self._google.list_calendar_events(
+                days=int(args.get("days") or 1),
+            )
+            return {"ok": True, "data": res}
+
+        if action_name == "google.daily_briefing":
+            days = int(args.get("days") or 1)
+            cal = await self._google.list_calendar_events(days=days)
+            mail = await self._google.list_messages(limit=6, unread_only=True)
+            tasks = self._memory.list_open_tasks_and_notes(limit=8) if self._memory is not None else []
+            return {
+                "ok": True,
+                "data": {
+                    "calendar": cal,
+                    "mail": mail,
+                    "open_notes_and_tasks": tasks,
+                },
+            }
+
+        return {"ok": False, "error": {"code": "unknown_action", "message": f"Unknown Brain action: {action_name}"}}
 
     async def handle(self, text: str) -> str:
         """Process a user text request and return a short Turkish spoken reply."""
@@ -686,16 +981,37 @@ class Agent:
                         data = result.get("data")
                         if pending.action_name == "whatsapp.send_message":
                             if isinstance(data, dict) and data.get("sent") is True and data.get("verified") is True:
+                                self._record_episode_safe(
+                                    f"Onay: {pending.label}",
+                                    "Mesaj gönderildi.",
+                                    [{"action": pending.action_name, "ok": True}],
+                                )
                                 return "Mesaj gönderildi."
                             return "Mesajın gönderildiğini doğrulayamadım. WhatsApp sohbetini kontrol et."
                         if pending.action_name == "window.close_active":
+                            self._record_episode_safe(
+                                f"Onay: {pending.label}",
+                                "Pencere kapatıldı.",
+                                [{"action": pending.action_name, "ok": True}],
+                            )
                             return "Pencere kapatıldı."
                         if pending.action_name == "apps.close":
                             app_name = str(pending.params.get("name") or "Uygulama")
                             if isinstance(data, dict) and data.get("closed_count") == 0:
                                 return f"{app_name} açık görünmüyor."
+                            self._record_episode_safe(
+                                f"Onay: {pending.label}",
+                                f"{app_name} kapatıldı.",
+                                [{"action": pending.action_name, "ok": True}],
+                            )
                             return f"{app_name} kapatıldı."
-                        return f"{pending.label} işlemi başlatıldı."
+                        done_msg = f"{pending.label} işlemi başlatıldı."
+                        self._record_episode_safe(
+                            f"Onay: {pending.label}",
+                            done_msg,
+                            [{"action": pending.action_name, "ok": True}],
+                        )
+                        return done_msg
                     err = result.get("error") or {}
                     msg = err.get("message") or "Bilinmeyen hata"
                     logger.error("Confirmed action '%s' failed: %s", pending.action_name, msg)
@@ -722,10 +1038,14 @@ class Agent:
         used_any_tool = False
         nudged_tool_retry = False
         last_tool_results: list[tuple[ToolCall, dict[str, Any]]] = []
+        executed_trace: list[dict[str, Any]] = []
         try:
             if _youtube_home_request(text):
                 result = await self._core.call("apps.open", {"name": "youtube"})
-                return "YouTube açıldı." if result.get("ok") else "YouTube açılamadı."
+                reply = "YouTube açıldı." if result.get("ok") else "YouTube açılamadı."
+                if result.get("ok"):
+                    self._record_episode_safe(text, reply, [{"action": "apps.open", "name": "youtube"}])
+                return reply
             from khaos_brain.audio.wakeword import is_session_close_command
 
             if is_session_close_command(text):
@@ -734,6 +1054,7 @@ class Agent:
                 focus_res = await self._core.call("window.focus", {"query": "youtube"})
                 if focus_res.get("ok"):
                     await self._core.call("keyboard.hotkey", {"keys": ["ctrl", "w"]})
+                    self._record_episode_safe(text, "YouTube kapatıldı.", [{"action": "window.focus", "query": "youtube"}])
                     return "YouTube kapatıldı."
                 await self._core.call("media.stop", {})
                 return "YouTube açık görünmüyor."
@@ -747,13 +1068,16 @@ class Agent:
                     closed_cnt = (close_res.get("data") or {}).get("closed_count")
                     if closed_cnt == 0:
                         return "Chrome açık görünmüyor."
+                    self._record_episode_safe(text, "Chrome kapatıldı.", [{"action": "apps.close", "name": "chrome"}])
                     return "Chrome kapatıldı."
                 return "Chrome kapatılamadı."
             direct_q = _extract_direct_google_search(text)
             if direct_q and "web__search" in self._specs_by_encoded:
                 s_res = await self._core.call("web.search", {"query": direct_q, "engine": "google"})
                 if s_res.get("ok"):
-                    return f"Google'da {direct_q} arandı."
+                    reply = f"Google'da {direct_q} arandı."
+                    self._record_episode_safe(text, reply, [{"action": "web.search", "query": direct_q}])
+                    return reply
                 return "Google araması açılamadı."
             for _ in range(self._settings.max_tool_rounds):
                 response = await self._conversation.generate()
@@ -787,10 +1111,12 @@ class Agent:
                             return f"İşlem başarısız oldu: {message}"
                         youtube_results = [r.get("data") or {} for tc, r in last_tool_results if tc.name == "web__youtube_play"]
                         if youtube_results:
-                            return (
+                            yt_reply = (
                                 "Video bağlantısı açıldı." if youtube_results[-1].get("method") == "direct_video"
                                 else "YouTube arama sonuçları açıldı; video seçilemedi."
                             )
+                            self._record_episode_safe(text, yt_reply, executed_trace)
+                            return yt_reply
                     if (
                         not used_any_tool
                         and not nudged_tool_retry
@@ -809,9 +1135,23 @@ class Agent:
                     if not used_any_tool and _looks_like_unexecuted_action_claim(text, response.text or ""):
                         return "İşlemi gerçekleştiremedim."
                     if response.text:
-                        cleaned = clean_spoken_reply(response.text)
-                        return cleaned or "Tamamlandı."
-                    return "İşlem tamamlandı." if used_any_tool else "Anlayamadım, tekrar söyler misin?"
+                        extended = any(
+                            str(t.get("action") or "") in _EXTENDED_REPLY_ACTIONS
+                            for t in executed_trace
+                        )
+                        cleaned = clean_spoken_reply(response.text, max_chars=280 if extended else 95)
+                        final_reply = cleaned or "Tamamlandı."
+                        memory_read_only = bool(executed_trace) and all(
+                            str(t.get("action") or "") in {"memory.search", "memory.recent"}
+                            for t in executed_trace
+                        )
+                        if not memory_read_only:
+                            self._record_episode_safe(text, final_reply, executed_trace)
+                        return final_reply
+                    if used_any_tool:
+                        self._record_episode_safe(text, "İşlem tamamlandı.", executed_trace)
+                        return "İşlem tamamlandı."
+                    return "Anlayamadım, tekrar söyler misin?"
 
                 used_any_tool = True
 
@@ -942,11 +1282,16 @@ class Agent:
                         args["name"] = _normalize_app_name(args["name"])
 
                     try:
-                        result = await self._core.call(spec.action_name, args)
+                        if spec.action_name in _BRAIN_NATIVE_ACTION_NAMES:
+                            result = await self._execute_brain_tool(spec.action_name, args)
+                        else:
+                            result = await self._core.call(spec.action_name, args)
                     except Exception as exc:
                         detail = str(exc).strip() or exc.__class__.__name__
                         logger.error("Tool call '%s' raised error: %s", spec.action_name, detail)
                         result = {"ok": False, "error": {"code": "core_error", "message": detail}}
+                    if result.get("ok"):
+                        executed_trace.append({"action": spec.action_name, "args": args})
                     tool_results.append((tc, result))
 
                 self._conversation.add_tool_results(tool_results)

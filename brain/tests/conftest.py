@@ -8,6 +8,12 @@ from typing import Any
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _isolate_default_config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests from writing memory.db or tokens to the user's live %APPDATA%\\KhaOS dir."""
+    monkeypatch.setenv("KHAOS_CONFIG_DIR", str(tmp_path / "khaos_test_cfg"))
+
+
 @pytest.fixture
 def tmp_config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Isolate KHAOS_CONFIG_DIR to a temporary directory for each test."""

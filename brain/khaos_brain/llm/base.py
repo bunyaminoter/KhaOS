@@ -60,3 +60,12 @@ class LLMProvider(Protocol):
     def new_conversation(self, system_prompt: str, tools: list[ToolSpec]) -> Conversation:
         """Create a new conversation configured with system prompt and tool schemas."""
         ...
+
+    async def analyze_image(
+        self,
+        prompt: str,
+        image_b64: str,
+        mime_type: str = "image/png",
+    ) -> str:
+        """Analyze an image with an optional Turkish user prompt."""
+        ...

@@ -33,6 +33,12 @@ class BrightnessSetParams(ActionParams):
     level: int = Field(ge=0, le=100, description="Display brightness percentage (0-100).")
 
 
+class CaptureScreenParams(ActionParams):
+    """Parameters for system.capture_screen."""
+
+    max_width: int = Field(default=1280, ge=320, le=1920, description="Maximum width in pixels for captured PNG.")
+
+
 @action("system.stats", "Get CPU, RAM, and battery statistics.", EmptyParams)
 def system_stats(ctx: ActionContext, params: EmptyParams) -> dict[str, Any]:
     return ctx.system.get_stats()
@@ -81,3 +87,12 @@ def system_brightness_set(ctx: ActionContext, params: BrightnessSetParams) -> di
 def system_screenshot(ctx: ActionContext, params: EmptyParams) -> dict[str, Any]:
     ctx.input.hotkey(["win", "print_screen"])
     return {"captured": True, "hint": "Saved to Pictures/Screenshots"}
+
+
+@action(
+    "system.capture_screen",
+    "Capture the current primary screen as a resized PNG for visual analysis.",
+    CaptureScreenParams,
+)
+def system_capture_screen(ctx: ActionContext, params: CaptureScreenParams) -> dict[str, Any]:
+    return ctx.system.capture_screen(max_width=params.max_width)

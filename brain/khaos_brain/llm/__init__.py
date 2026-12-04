@@ -22,6 +22,7 @@ def create_provider(settings: BrainSettings) -> LLMProvider:
         return OllamaProvider(
             base_url=settings.ollama_url,
             model=settings.ollama_model,
+            vision_model=settings.ollama_vision_model,
             timeout_s=settings.llm_timeout_s,
         )
     if settings.provider == "gemini":

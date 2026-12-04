@@ -104,6 +104,28 @@ def find_ollama_exe() -> Path | None:
     return None
 
 
+def read_brain_llm_config() -> tuple[str, str, str]:
+    """Read (provider, ollama_url, active_model) from brain.json, falling back to defaults."""
+    brain_cfg = get_config_dir() / "brain.json"
+    default_provider = "ollama"
+    default_url = "http://127.0.0.1:11434"
+    default_ollama_model = "qwen2.5:7b"
+    default_gemini_model = "gemini-3.5-flash"
+    if not brain_cfg.exists():
+        return default_provider, default_url, default_ollama_model
+    try:
+        raw = json.loads(brain_cfg.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return default_provider, default_url, default_ollama_model
+    provider = str(raw.get("provider") or default_provider).strip().lower()
+    url = str(raw.get("ollama_url") or default_url).rstrip("/")
+    if provider == "gemini":
+        active_model = str(raw.get("gemini_model") or default_gemini_model)
+    else:
+        active_model = str(raw.get("ollama_model") or default_ollama_model)
+    return provider, url, active_model
+
+
 def read_brain_ollama_config() -> tuple[str, str]:
     """Read (ollama_url, ollama_model) from brain.json, falling back to defaults."""
     brain_cfg = get_config_dir() / "brain.json"

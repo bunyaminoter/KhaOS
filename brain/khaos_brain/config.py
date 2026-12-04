@@ -85,8 +85,10 @@ class BrainSettings(BaseModel):
     provider: Literal["ollama", "gemini", "fake"] = "ollama"
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:7b"
-    gemini_model: str = "gemini-2.5-flash"
+    ollama_vision_model: str = "llama3.2-vision"
+    gemini_model: str = "gemini-3.5-flash"
     gemini_api_key: str | None = None
+    memory_enabled: bool = True
     max_tool_rounds: int = 5
     history_turns: int = 0
     llm_timeout_s: float = 120.0

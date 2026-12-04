@@ -202,3 +202,14 @@ class FakeSystemBackend:
     def send_whatsapp_message(self, phone_digits: str, text: str, keyboard: Any, *, delay_s: float = 2.5) -> dict[str, Any]:
         self.calls.append(("send_whatsapp_message", (phone_digits, text)))
         return {"phone": phone_digits, "sent": True, "verified": True, "method": "fake"}
+
+    def capture_screen(self, max_width: int = 1280) -> dict[str, Any]:
+        self.calls.append(("capture_screen", (max_width,)))
+        # Minimal valid 1x1 RGB PNG base64
+        tiny_png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP8z8AAAAMBAQEAY3Y2AAAAAElFTkSuQmCC"
+        return {
+            "mime_type": "image/png",
+            "width": 1,
+            "height": 1,
+            "image_b64": tiny_png_b64,
+        }

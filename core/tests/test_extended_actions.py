@@ -150,3 +150,23 @@ async def test_apps_spoken_synonyms_and_utf8_bom_config(
     )
     assert s_res.ok and s_res.data["query"] == "diyot lazer"
     assert "q=diyot+lazer" in s_res.data["opened"]
+
+
+async def test_system_capture_screen_returns_valid_png(
+    registry: ActionRegistry,
+    fake_ctx: ActionContext,
+) -> None:
+    import base64
+
+    from khaos_core.backends.screen_win import encode_rgb_to_png
+
+    # Validate pure-stdlib PNG encoder
+    png = encode_rgb_to_png(b"\xff\x00\x00\x00\xff\x00", 2, 1)
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+
+    cap_res = await registry.dispatch(fake_ctx, "system.capture_screen", {"max_width": 800})
+    assert cap_res.ok
+    assert cap_res.data["mime_type"] == "image/png"
+    decoded = base64.b64decode(cap_res.data["image_b64"])
+    assert decoded.startswith(b"\x89PNG\r\n\x1a\n")
+    assert ("capture_screen", (800,)) in fake_ctx.system.calls

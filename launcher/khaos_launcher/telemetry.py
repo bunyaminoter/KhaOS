@@ -24,7 +24,7 @@ from khaos_launcher.paths import (
     get_config_dir,
     get_logs_dir,
     read_brain_bridge_port,
-    read_brain_ollama_config,
+    read_brain_llm_config,
     read_core_token,
 )
 from khaos_launcher.startup import is_startup_enabled
@@ -388,21 +388,25 @@ class TelemetryCollector:
         core_cfg = read_core_config()
         ws_port = int(core_cfg.get("ws_port") or 8765)
         bridge_port = read_brain_bridge_port()
-        ollama_url, ollama_model = read_brain_ollama_config()
+        provider, ollama_url, active_model = read_brain_llm_config()
 
         core_status = _http_get_json(f"http://127.0.0.1:{ws_port}/status", headers=headers)
         brain_status = _http_get_json(f"http://127.0.0.1:{bridge_port}/status", headers=headers)
-        ollama_ps = _http_get_json(f"{ollama_url}/api/ps", timeout_s=0.5)
-        ollama_tags = (
-            ollama_ps
-            if ollama_ps is not None
-            else _http_get_json(f"{ollama_url}/api/tags", timeout_s=0.5)
-        )
+        if provider == "ollama":
+            ollama_ps = _http_get_json(f"{ollama_url}/api/ps", timeout_s=0.5)
+            ollama_tags = (
+                ollama_ps
+                if ollama_ps is not None
+                else _http_get_json(f"{ollama_url}/api/tags", timeout_s=0.5)
+            )
+            loaded_models = list((ollama_ps or {}).get("models") or [])
+        else:
+            ollama_tags = None
+            loaded_models = []
 
         clients = list(core_status.get("clients") or []) if core_status else []
         phone_clients = [c for c in clients if str(c.get("client", "")).startswith("pulse")]
         brain_clients = [c for c in clients if c.get("client") == "brain"]
-        loaded_models = list((ollama_ps or {}).get("models") or [])
 
         services = {
             "core_online": core_status is not None,
@@ -413,7 +417,9 @@ class TelemetryCollector:
             "brain_online": brain_status is not None,
             "ollama_online": ollama_tags is not None,
             "ollama_vram_loaded": len(loaded_models) > 0,
-            "ollama_model": ollama_model,
+            "ollama_model": active_model,
+            "llm_provider": provider,
+            "llm_model": active_model,
             "clients": clients,
             "phone_connected": len(phone_clients) > 0,
             "phone_ip": phone_clients[0].get("ip", "") if phone_clients else "",
@@ -429,7 +435,7 @@ class TelemetryCollector:
                 "last_reply_text": brain_status.get("last_reply_text", ""),
                 "last_error": brain_status.get("last_error", ""),
                 "stt_device": brain_status.get("stt_device", ""),
-                "model": brain_status.get("model", ollama_model),
+                "model": brain_status.get("model", active_model),
                 "events": list(brain_status.get("events") or []),
                 "errors": list(brain_status.get("errors") or []),
             }
@@ -443,7 +449,7 @@ class TelemetryCollector:
                 "last_reply_text": "",
                 "last_error": "",
                 "stt_device": "",
-                "model": ollama_model,
+                "model": active_model,
                 "events": [],
                 "errors": [],
             }

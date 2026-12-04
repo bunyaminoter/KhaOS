@@ -32,6 +32,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Connect to KhaOS Core and list encoded LLM tool names",
     )
+    mode.add_argument(
+        "--connect-google",
+        action="store_true",
+        help="Connect read-only Gmail & Google Calendar via OAuth2 browser consent",
+    )
 
     parser.add_argument("--no-wake", action="store_true", help="Disable wake-word in voice mode")
     parser.add_argument(
@@ -172,6 +177,17 @@ def main(argv: list[str] | None = None) -> None:
         sys.stderr.reconfigure(encoding="utf-8")
 
     args = build_parser().parse_args(argv)
+    if args.connect_google:
+        from khaos_brain.integrations.google_workspace import GoogleWorkspaceClient
+
+        try:
+            res = GoogleWorkspaceClient().connect_interactive()
+            print(f"Google hesabı bağlandı: {res['token_path']}", flush=True)
+            raise SystemExit(0)
+        except Exception as exc:
+            print(f"Google bağlantısı başarısız: {exc}", file=sys.stderr)
+            raise SystemExit(1)
+
     settings = load_brain_settings()
 
     if args.wake_mode:

@@ -298,6 +298,6 @@ def test_core_status_endpoint_reports_counts_and_clients(tmp_config_dir) -> None
         assert res.status_code == 200
         body = res.json()
         assert body["status"] == "ok"
-        assert body["actions_count"] == 42
+        assert body["actions_count"] == 43
         assert body["contacts_count"] == 1
         assert body["clients"] == []
