@@ -34,6 +34,8 @@ def default_wake_phrases() -> list[str]:
         "hey klaus",
         "hey kahos",
         "hey kaus",
+        "hey kurs",
+        "hey kors",
         "hey keoz",
         "heykhaos",
         "heykhoas",

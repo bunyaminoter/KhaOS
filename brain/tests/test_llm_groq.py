@@ -151,3 +151,45 @@ async def test_groq_escalates_complex_queries_and_delegates_vision() -> None:
 
     vis = await provider.analyze_image("Ekranda ne var?", "AAAA")
     assert vis == "Ekranda kod editörü görünüyor."
+
+
+def test_select_tools_for_turn_reduces_token_footprint() -> None:
+    from khaos_brain.llm.groq import select_tools_for_turn
+
+    dummy_tools = [
+        {"type": "function", "function": {"name": name, "description": "d", "parameters": {}}}
+        for name in [
+            "apps__open",
+            "apps__close",
+            "web__search",
+            "web__youtube_play",
+            "web__open_url",
+            "whatsapp__send_message",
+            "whatsapp__contacts_list",
+            "volume__set",
+            "volume__get",
+            "media__stop",
+            "mouse__click",
+            "mouse__move",
+            "keyboard__hotkey",
+            "keyboard__type_text",
+            "window__focus",
+            "window__list",
+            "memory__save",
+            "memory__search",
+            "google__mail_summary",
+            "vision__analyze_screen",
+        ]
+    ]
+    plain = select_tools_for_turn("Spotify'ı aç", dummy_tools)
+    plain_names = {t["function"]["name"] for t in plain}
+    assert "apps__open" in plain_names
+    assert "mouse__click" not in plain_names
+    assert "google__mail_summary" not in plain_names
+    assert len(plain) == 10
+
+    mail_turn = select_tools_for_turn("Bugünkü maillerimi ve notlarımı özetle", dummy_tools)
+    mail_names = {t["function"]["name"] for t in mail_turn}
+    assert "google__mail_summary" in mail_names
+    assert "memory__save" in mail_names
+    assert "mouse__click" not in mail_names

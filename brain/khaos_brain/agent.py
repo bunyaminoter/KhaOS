@@ -350,9 +350,15 @@ def _fold_tr(text: str) -> str:
 
 
 def _resolve_contact_local(query: str, contacts: dict[str, str]) -> tuple[str, str] | None:
-    """Match a contact name against saved contacts using exact, folded, prefix, or substring rules."""
-    cleaned_q = re.sub(r"['’](?:e|a|ye|ya|ne|na|den|dan|ten|tan)$", "", query.strip(), flags=re.IGNORECASE)
-    for candidate_q in dict.fromkeys((query.strip(), cleaned_q)):
+    """Match a contact name against saved contacts using exact, folded, prefix, substring, or fuzzy rules."""
+    raw_q = query.strip()
+    cleaned_q = re.sub(r"['’](?:e|a|ye|ya|ne|na|den|dan|ten|tan)$", "", raw_q, flags=re.IGNORECASE)
+    bare_suffix_q = cleaned_q
+    if len(cleaned_q) >= 5 and cleaned_q == raw_q:
+        stem = re.sub(r"(?:ye|ya|ne|na|den|dan|ten|tan|e|a)$", "", cleaned_q, flags=re.IGNORECASE)
+        if len(stem) >= 3:
+            bare_suffix_q = stem
+    for candidate_q in dict.fromkeys((raw_q, cleaned_q, bare_suffix_q)):
         q_lower = turkish_lower(candidate_q).strip()
         q_folded = _fold_tr(candidate_q)
         if not q_lower:
@@ -412,6 +418,43 @@ def _resolve_contact_local(query: str, contacts: dict[str, str]) -> tuple[str, s
                 if len(scored) == 1 or (best_ratio - scored[1][0]) >= 0.10:
                     return best_item
     return None
+
+
+def _summarize_tool_results_fallback(last_tool_results: list[tuple[ToolCall, dict[str, Any]]]) -> str:
+    """Produce a concise deterministic Turkish summary when round-2 LLM summary is skipped."""
+    if not last_tool_results:
+        return "İşlem tamamlandı."
+    tc, res = last_tool_results[-1]
+    data = res.get("data") if isinstance(res.get("data"), dict) else res
+    if not isinstance(data, dict):
+        return "İşlem tamamlandı."
+
+    action = tc.name.replace("__", ".")
+    if action == "apps.open":
+        app = str(data.get("name") or data.get("app") or tc.arguments.get("name") or "Uygulama")
+        return f"{app} açıldı."
+    if action == "apps.close":
+        app = str(data.get("name") or data.get("app") or tc.arguments.get("name") or "Uygulama")
+        return f"{app} kapatıldı."
+    if action == "volume.get" and "level" in data:
+        return f"Ses seviyesi yüzde {data['level']}."
+    if action == "volume.set" and "level" in data:
+        return f"Ses yüzde {data['level']}."
+    if action == "media.stop":
+        return "Durduruldu."
+    if action == "window.list":
+        wins = [str(w.get("title") or "").strip() for w in (data.get("windows") or []) if isinstance(w, dict)]
+        wins = [w for w in wins if w]
+        return f"Açık pencereler: {', '.join(wins[:5])}." if wins else "Açık pencere bulunamadı."
+    if action in {"memory.search", "memory.recent"}:
+        items = data.get("items") or data.get("memories") or []
+        texts = [str(it.get("content") or it.get("title") or "").strip() for it in items if isinstance(it, dict)]
+        texts = [t for t in texts if t]
+        return clean_spoken_reply(" ".join(texts[:2]), max_chars=260) if texts else "İlgili kayıt bulunamadı."
+    if action == "whatsapp.contacts_list":
+        cnt = data.get("count", len(data.get("contacts") or []))
+        return f"Rehberde {cnt} kişi var."
+    return "İşlem tamamlandı."
 
 
 def _whatsapp_missing_message_body(user_text: str, raw_contact: str, matched_contact: str) -> bool:
@@ -898,11 +941,12 @@ class Agent:
         if action_name == "memory.search":
             if self._memory is None:
                 return {"ok": False, "error": {"code": "disabled", "message": "Yerel hafıza devre dışı."}}
-            hits = self._memory.search(
-                str(args.get("query") or ""),
-                kind=str(args.get("kind") or ""),
-                limit=int(args.get("limit") or 8),
-            )
+            q_val = str(args.get("query") or "")
+            k_val = str(args.get("kind") or "")
+            lim_val = int(args.get("limit") or 8)
+            hits = self._memory.search(q_val, kind=k_val, limit=lim_val)
+            if not hits and k_val:
+                hits = self._memory.search(q_val, kind="", limit=lim_val)
             return {"ok": True, "data": {"count": len(hits), "items": hits}}
 
         if action_name == "memory.recent":
@@ -1167,8 +1211,14 @@ class Agent:
                             self._record_episode_safe(text, final_reply, executed_trace)
                         return final_reply
                     if used_any_tool:
-                        self._record_episode_safe(text, "İşlem tamamlandı.", executed_trace)
-                        return "İşlem tamamlandı."
+                        fallback_reply = _summarize_tool_results_fallback(last_tool_results)
+                        memory_read_only = bool(executed_trace) and all(
+                            str(t.get("action") or "") in {"memory.search", "memory.recent"}
+                            for t in executed_trace
+                        )
+                        if not memory_read_only:
+                            self._record_episode_safe(text, fallback_reply, executed_trace)
+                        return fallback_reply
                     return "Anlayamadım, tekrar söyler misin?"
 
                 used_any_tool = True

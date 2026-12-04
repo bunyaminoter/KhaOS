@@ -914,4 +914,5 @@ def test_fuzzy_whatsapp_contact_resolution() -> None:
 
     contacts = {"ezgi": "+15550000001", "abim": "+15550000002", "annem": "+15550000003"}
     assert _resolve_contact_local("izgi", contacts) == ("ezgi", "+15550000001")
+    assert _resolve_contact_local("izgiye", contacts) == ("ezgi", "+15550000001")
     assert _resolve_contact_local("güneyem", contacts) is None

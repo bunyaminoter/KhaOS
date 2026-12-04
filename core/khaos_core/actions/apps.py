@@ -54,6 +54,7 @@ _SPOKEN_SYNONYMS: dict[str, str] = {
     "notdefteri": "notepad",
     "hesap makinesi": "calculator",
     "hesapmakinesi": "calculator",
+    "calc": "calculator",
     "dosya gezgini": "explorer",
     "dosyagezgini": "explorer",
     "bu bilgisayar": "explorer",

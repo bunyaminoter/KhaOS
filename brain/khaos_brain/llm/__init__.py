@@ -53,15 +53,21 @@ def create_provider(settings: BrainSettings) -> LLMProvider:
         if gemini_key:
             fallback = GeminiProvider(
                 api_key=gemini_key,
-                model=settings.gemini_smart_model or settings.gemini_model,
+                model=settings.gemini_model,
                 smart_model=settings.gemini_smart_model,
-                hybrid_routing=False,
+                hybrid_routing=settings.gemini_hybrid_routing,
                 thinking_budget=settings.gemini_thinking_budget,
                 timeout_s=settings.llm_timeout_s,
             )
+        secondary_groq = (
+            "qwen/qwen3.8-27b"
+            if settings.groq_model == "openai/gpt-oss-20b"
+            else "openai/gpt-oss-20b"
+        )
         return GroqProvider(
             api_key=groq_key,
             model=settings.groq_model,
+            secondary_model=secondary_groq,
             fallback_provider=fallback,
             hybrid_routing=settings.gemini_hybrid_routing,
             timeout_s=settings.llm_timeout_s,

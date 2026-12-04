@@ -158,10 +158,10 @@ class GeminiConversation(Conversation):
             self._turn_model = self._smart_model
         else:
             self._turn_model = self._model
-        logger.info("Gemini route: %s", self._turn_model)
         self._contents.append({"role": "user", "parts": [{"text": text}]})
 
     async def generate(self) -> LLMResponse:
+        logger.info("Gemini route: %s", self._turn_model)
         alternate = (
             self._model if self._turn_model == self._smart_model else self._smart_model
         )

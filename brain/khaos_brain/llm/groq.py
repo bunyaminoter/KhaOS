@@ -24,6 +24,56 @@ logger = logging.getLogger(__name__)
 _GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 _FALLBACK_STATUS_CODES = frozenset({404, 429, 500, 502, 503, 504})
 
+_CORE_TOOL_NAMES = frozenset(
+    {
+        "apps__open",
+        "apps__close",
+        "web__search",
+        "web__youtube_play",
+        "web__open_url",
+        "whatsapp__send_message",
+        "whatsapp__contacts_list",
+        "volume__set",
+        "volume__get",
+        "media__stop",
+    }
+)
+
+_PREFIX_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("media__", ("müzik", "şarkı", "çal", "duraklat", "sonraki", "önceki", "devam")),
+    ("volume__", ("ses", "sustur", "kıs", "artır")),
+    ("window__", ("pencere", "odak", "simge", "masaüstü")),
+    ("system__", ("ekran", "parlaklık", "kilitle", "uyku", "pil", "cpu", "ram", "sistem", "görüntü", "bilgisayar")),
+    ("clipboard__", ("pano", "kopyala", "yapıştır")),
+    ("memory__", ("not", "hatırla", "görev", "hafıza", "dün", "kaydet", "unutma", "randevu")),
+    ("vision__", ("ekran", "görüntü", "hata", "gör", "bak", "analiz")),
+    ("google__", ("mail", "eposta", "e-posta", "takvim", "ajanda", "brifing", "özet", "toplantı")),
+    ("whatsapp__", ("whatsapp", "mesaj", "rehber", "kişi", "yaz", "gönder")),
+    ("apps__", ("uygulama", "liste")),
+    ("mouse__", ("fare", "tıkla", "kaydır")),
+    ("keyboard__", ("klavye", "tuş", "kısayol")),
+)
+
+
+def select_tools_for_turn(text: str, all_tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Filter full tool list per turn to stay well under Groq's 8000 TPM free limit."""
+    if len(all_tools) <= 12:
+        return list(all_tools)
+
+    lowered = text.replace("İ", "i").replace("I", "ı").lower()
+    active_prefixes: set[str] = {
+        prefix
+        for prefix, keywords in _PREFIX_KEYWORDS
+        if any(kw in lowered for kw in keywords)
+    }
+
+    selected: list[dict[str, Any]] = []
+    for tool in all_tools:
+        name = str((tool.get("function") or {}).get("name") or "")
+        if name in _CORE_TOOL_NAMES or any(name.startswith(p) for p in active_prefixes):
+            selected.append(tool)
+    return selected or list(all_tools[:10])
+
 
 def _format_groq_tools(tools: list[ToolSpec]) -> list[dict[str, Any]]:
     formatted: list[dict[str, Any]] = []
@@ -68,13 +118,16 @@ class GroqConversation(Conversation):
         model: str,
         system_prompt: str,
         tools: list[ToolSpec],
+        secondary_model: str | None = None,
         fallback_conv: Conversation | None = None,
         hybrid_routing: bool = True,
     ) -> None:
         self._client = client
         self._api_key = api_key
         self._model = model
+        self._secondary_model = secondary_model if secondary_model != model else None
         self._tools = _format_groq_tools(tools)
+        self._active_tools: list[dict[str, Any]] = list(self._tools)
         self._fallback_conv = fallback_conv
         self._hybrid_routing = hybrid_routing
         self._messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
@@ -87,11 +140,15 @@ class GroqConversation(Conversation):
         self._last_user_text = text
         self._in_tool_loop = False
         self._use_fallback_turn = False
+        self._active_tools = select_tools_for_turn(text, self._tools)
         self._messages.append({"role": "user", "content": text})
         if self._fallback_conv is not None:
             self._fallback_conv.add_user(text)
 
     async def _run_fallback(self) -> LLMResponse:
+        if self._in_tool_loop:
+            # Tools already ran in this turn on Groq; avoid re-running unsynced user turn on Layer 2.
+            return LLMResponse(text=None, tool_calls=[])
         assert self._fallback_conv is not None
         self._use_fallback_turn = True
         return await self._fallback_conv.generate()
@@ -113,34 +170,58 @@ class GroqConversation(Conversation):
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
         }
-        payload: dict[str, Any] = {
-            "model": self._model,
-            "messages": self._messages,
-            "temperature": 0.2,
-        }
-        if self._tools:
-            payload["tools"] = self._tools
-            payload["tool_choice"] = "auto"
-            payload["parallel_tool_calls"] = False
+        candidate_models = [self._model]
+        if self._secondary_model:
+            candidate_models.append(self._secondary_model)
 
-        try:
-            resp = await self._client.post(_GROQ_CHAT_URL, headers=headers, json=payload)
-        except (httpx.ConnectError, httpx.TimeoutException, httpx.RequestError) as exc:
+        resp: httpx.Response | None = None
+        last_exc: Exception | None = None
+
+        for idx, target_model in enumerate(candidate_models):
+            payload: dict[str, Any] = {
+                "model": target_model,
+                "messages": self._messages,
+                "temperature": 0.2,
+            }
+            if self._active_tools:
+                payload["tools"] = self._active_tools
+                payload["tool_choice"] = "auto"
+                payload["parallel_tool_calls"] = False
+
+            try:
+                logger.info("Groq route: %s (tools=%d)", target_model, len(self._active_tools))
+                candidate_resp = await self._client.post(_GROQ_CHAT_URL, headers=headers, json=payload)
+            except (httpx.ConnectError, httpx.TimeoutException, httpx.RequestError) as exc:
+                last_exc = exc
+                logger.warning("Groq API unreachable on %s (%s)", target_model, exc)
+                continue
+
+            if candidate_resp.status_code < 400:
+                resp = candidate_resp
+                break
+
+            should_fallback = (
+                candidate_resp.status_code in _FALLBACK_STATUS_CODES
+                or (candidate_resp.status_code == 400 and "tool_use_failed" in candidate_resp.text.lower())
+            )
+            if should_fallback:
+                resp = candidate_resp
+                logger.warning(
+                    "Groq HTTP %d on %s (%s remaining bucket/fallback)",
+                    candidate_resp.status_code,
+                    target_model,
+                    "trying secondary Groq model" if idx + 1 < len(candidate_models) else "falling back to Layer 2",
+                )
+                continue
+            raise LLMError(f"Groq HTTP {candidate_resp.status_code}: {candidate_resp.text[:300]}")
+
+        if resp is None:
             if self._fallback_conv is not None:
-                logger.warning("Groq API unreachable (%s); falling back to Layer 2 provider.", exc)
                 return await self._run_fallback()
-            raise LLMUnavailableError("Groq API'ye ulaşılamadı.") from exc
+            raise LLMUnavailableError("Groq API'ye ulaşılamadı.") from last_exc
 
         if resp.status_code >= 400:
-            should_fallback = (
-                resp.status_code in _FALLBACK_STATUS_CODES
-                or (resp.status_code == 400 and "tool_use_failed" in resp.text.lower())
-            )
-            if should_fallback and self._fallback_conv is not None:
-                logger.warning(
-                    "Groq HTTP %d; falling back cleanly to Layer 2 provider.",
-                    resp.status_code,
-                )
+            if self._fallback_conv is not None:
                 return await self._run_fallback()
             raise LLMError(f"Groq HTTP {resp.status_code}: {resp.text[:300]}")
 
@@ -220,6 +301,7 @@ class GroqProvider(LLMProvider):
         *,
         api_key: str,
         model: str = "qwen/qwen3.8-27b",
+        secondary_model: str | None = None,
         fallback_provider: LLMProvider | None = None,
         hybrid_routing: bool = True,
         timeout_s: float = 45.0,
@@ -228,6 +310,7 @@ class GroqProvider(LLMProvider):
     ) -> None:
         self._api_key = api_key
         self._model = model
+        self._secondary_model = secondary_model
         self._fallback_provider = fallback_provider
         self._hybrid_routing = hybrid_routing
         self._client = client or httpx.AsyncClient(
@@ -247,6 +330,7 @@ class GroqProvider(LLMProvider):
             model=self._model,
             system_prompt=system_prompt,
             tools=tools,
+            secondary_model=self._secondary_model,
             fallback_conv=fallback_conv,
             hybrid_routing=self._hybrid_routing,
         )

@@ -130,7 +130,17 @@ async def _build_dynamic_stt_vocab(
     except Exception:
         pass
 
-    dedup_terms = [t for t in dict.fromkeys(extra_terms) if t][:50]
+    dedup_terms: list[str] = []
+    total_chars = 0
+    for term in dict.fromkeys(extra_terms):
+        clean_term = term.strip()
+        if not clean_term or len(dedup_terms) >= 15:
+            continue
+        if total_chars + len(clean_term) > 180:
+            break
+        dedup_terms.append(clean_term)
+        total_chars += len(clean_term) + 2
+
     if not dedup_terms:
         return base_prompt, None
 
@@ -545,16 +555,11 @@ async def run_voice(
                         hotwords=CONFIRM_HOTWORDS,
                     )
                 else:
-                    wake_hw = WAKE_HOTWORDS
-                    if session_active:
-                        wake_hw = f"{SESSION_WAKE_HOTWORDS} {cmd_hotwords}" if cmd_hotwords else SESSION_WAKE_HOTWORDS
-                    elif cmd_hotwords:
-                        wake_hw = f"{WAKE_HOTWORDS} {cmd_hotwords}"
                     text = await _transcribe_audio(
                         stt,
                         audio,
                         initial_prompt=None,
-                        hotwords=wake_hw,
+                        hotwords=SESSION_WAKE_HOTWORDS if session_active else WAKE_HOTWORDS,
                     )
                 if not text:
                     continue

@@ -18,8 +18,8 @@ logger = logging.getLogger(__name__)
 
 CONFIRM_PROMPT = "Evet, onaylıyorum, onayla, tamam, olur, hayır, iptal, vazgeç."
 CONFIRM_HOTWORDS = "evet onaylıyorum onayla tamam olur hayır iptal vazgeç"
-WAKE_HOTWORDS = "Hey KhaOS"
-SESSION_WAKE_HOTWORDS = "KhaOS"
+WAKE_HOTWORDS = "Hey KhaOS, Hey Kaos"
+SESSION_WAKE_HOTWORDS = "KhaOS, Kaos"
 
 _HALLUCINATIONS = frozenset(
     {
@@ -153,7 +153,21 @@ class WhisperSTT:
                 kwargs["initial_prompt"] = initial_prompt
             if hotwords:
                 kwargs["hotwords"] = hotwords
-            segments, _ = self._model.transcribe(audio_f32, **kwargs)
+            try:
+                segments, _ = self._model.transcribe(audio_f32, **kwargs)
+            except Exception as exc:
+                err_msg = str(exc)
+                if ("448" in err_msg or "position" in err_msg.lower()) and (
+                    "initial_prompt" in kwargs or "hotwords" in kwargs
+                ):
+                    logger.warning(
+                        "Whisper prompt/hotwords exceeded position limit; retrying plain transcribe."
+                    )
+                    kwargs.pop("initial_prompt", None)
+                    kwargs.pop("hotwords", None)
+                    segments, _ = self._model.transcribe(audio_f32, **kwargs)
+                else:
+                    raise
             kept_texts: list[str] = []
             for seg in segments:
                 seg_text = seg.text.strip()
