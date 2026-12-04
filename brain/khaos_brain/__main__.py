@@ -9,7 +9,7 @@ import sys
 
 from khaos_brain import __version__
 from khaos_brain.agent import Agent, turkish_lower
-from khaos_brain.audio.tts import EdgeTTS, NullTTS, TTSBackend
+from khaos_brain.audio.tts import EdgeTTS, NullTTS, TTSBackend, WindowsSapiTTS
 from khaos_brain.config import BrainSettings, get_config_dir, load_brain_settings, resolve_core_token
 from khaos_brain.core_client import CoreAuthError, CoreClient, CoreClientError
 from khaos_brain.llm import create_provider
@@ -54,9 +54,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _make_tts(settings: BrainSettings, enabled: bool) -> TTSBackend:
-    if enabled:
-        return EdgeTTS(voice=settings.tts_voice)
-    return NullTTS()
+    if not enabled:
+        return NullTTS()
+    if settings.tts_engine == "sapi":
+        return WindowsSapiTTS()
+    return EdgeTTS(voice=settings.tts_voice)
 
 
 async def _run_text_repl(agent: Agent, tts: TTSBackend | None) -> None:
@@ -112,7 +114,7 @@ async def _run_async(args: argparse.Namespace, settings: BrainSettings) -> int:
             reply = await agent.handle(args.once)
             print(reply, flush=True)
             if args.tts and not args.no_tts:
-                await EdgeTTS(voice=settings.tts_voice).say(reply)
+                await _make_tts(settings, enabled=True).say(reply)
             return 0
 
         if args.text:

@@ -22,6 +22,38 @@ logger = logging.getLogger(__name__)
 
 _GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
+_COMPLEX_KEYWORDS = (
+    "analiz",
+    "karşılaştır",
+    "özetle",
+    "detaylı",
+    "açıkla",
+    "neden",
+    "kod",
+    "hata",
+    "debug",
+    "planla",
+    "rapor",
+    "brifing",
+    "mail",
+    "takvim",
+    "dün ne",
+    "hatırla",
+    "ekran",
+    "görüntü",
+    "hesapla",
+    "çevir",
+)
+
+
+def is_complex_query(text: str) -> bool:
+    """Return True if the prompt warrants a larger reasoning/smart Gemini model."""
+    clean = text.strip()
+    if len(clean) >= 130 or len(clean.split()) >= 22:
+        return True
+    lowered = clean.replace("İ", "i").replace("I", "ı").lower()
+    return any(kw in lowered for kw in _COMPLEX_KEYWORDS)
+
 
 def _format_gemini_tools(tools: list[ToolSpec]) -> list[dict[str, Any]]:
     declarations: list[dict[str, Any]] = []
@@ -55,28 +87,43 @@ class GeminiConversation(Conversation):
         model: str,
         system_prompt: str,
         tools: list[ToolSpec],
+        smart_model: str | None = None,
+        hybrid_routing: bool = False,
+        thinking_budget: int | None = None,
     ) -> None:
         self._client = client
         self._api_key = api_key
         self._model = model
+        self._smart_model = smart_model
+        self._hybrid_routing = hybrid_routing
+        self._thinking_budget = thinking_budget
+        self._turn_model = model
         self._system_prompt = system_prompt
         self._tools = _format_gemini_tools(tools)
         self._contents: list[dict[str, Any]] = []
         self._call_counter = 0
 
     def add_user(self, text: str) -> None:
+        if self._hybrid_routing and self._smart_model and is_complex_query(text):
+            self._turn_model = self._smart_model
+        else:
+            self._turn_model = self._model
+        logger.info("Gemini route: %s", self._turn_model)
         self._contents.append({"role": "user", "parts": [{"text": text}]})
 
     async def generate(self) -> LLMResponse:
-        url = f"{_GEMINI_API_BASE}/{self._model}:generateContent"
+        url = f"{_GEMINI_API_BASE}/{self._turn_model}:generateContent"
         headers = {
             "x-goog-api-key": self._api_key,
             "Content-Type": "application/json",
         }
+        gen_cfg: dict[str, Any] = {"temperature": 0.2}
+        if self._thinking_budget is not None and "lite" not in self._turn_model.lower():
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": self._thinking_budget}
         body: dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": self._system_prompt}]},
             "contents": self._contents,
-            "generationConfig": {"temperature": 0.2},
+            "generationConfig": gen_cfg,
         }
         if self._tools:
             body["tools"] = self._tools
@@ -163,13 +210,19 @@ class GeminiProvider(LLMProvider):
         self,
         *,
         api_key: str,
-        model: str = "gemini-3.5-flash",
+        model: str = "gemini-3.5-flash-lite",
+        smart_model: str | None = None,
+        hybrid_routing: bool = False,
+        thinking_budget: int | None = 0,
         timeout_s: float = 60.0,
         transport: httpx.AsyncBaseTransport | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
         self._api_key = api_key
         self._model = model
+        self._smart_model = smart_model
+        self._hybrid_routing = hybrid_routing
+        self._thinking_budget = thinking_budget
         self._client = client or httpx.AsyncClient(
             timeout=timeout_s,
             transport=transport,
@@ -182,6 +235,9 @@ class GeminiProvider(LLMProvider):
             model=self._model,
             system_prompt=system_prompt,
             tools=tools,
+            smart_model=self._smart_model,
+            hybrid_routing=self._hybrid_routing,
+            thinking_budget=self._thinking_budget,
         )
 
     async def analyze_image(
@@ -191,11 +247,15 @@ class GeminiProvider(LLMProvider):
         mime_type: str = "image/png",
     ) -> str:
         """Analyze a screenshot or image using Gemini's native multimodal vision API."""
-        url = f"{_GEMINI_API_BASE}/{self._model}:generateContent"
+        vision_model = self._smart_model or self._model
+        url = f"{_GEMINI_API_BASE}/{vision_model}:generateContent"
         headers = {
             "x-goog-api-key": self._api_key,
             "Content-Type": "application/json",
         }
+        gen_cfg: dict[str, Any] = {"temperature": 0.2}
+        if self._thinking_budget is not None and "lite" not in vision_model.lower():
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": self._thinking_budget}
         body: dict[str, Any] = {
             "systemInstruction": {
                 "parts": [
@@ -216,7 +276,7 @@ class GeminiProvider(LLMProvider):
                     ],
                 }
             ],
-            "generationConfig": {"temperature": 0.2},
+            "generationConfig": gen_cfg,
         }
         try:
             resp = await self._client.post(url, headers=headers, json=body)

@@ -456,5 +456,30 @@ def test_local_ui_server_brain_settings_memory_and_core_allowlist(tmp_path: Path
             raise AssertionError("Expected 400 HTTPError")
         except urllib.error.HTTPError as exc:
             assert exc.code == 400
+
+        # 5) Voice catalog returns both Female and Male voices, and preview rejects invalid voice IDs
+        req_voices = urllib.request.Request(f"{srv.index_url}api/voices", headers=headers)
+        with urllib.request.urlopen(req_voices, timeout=3.0) as resp:
+            vdata = json.loads(resp.read().decode("utf-8"))
+            voices = vdata["voices"]
+            assert len(voices) == 10
+            ids = {v["id"] for v in voices}
+            assert "tr-TR-EmelNeural" in ids
+            assert "tr-TR-AhmetNeural" in ids
+            assert "en-US-AndrewMultilingualNeural" in ids
+            genders = {v["gender"] for v in voices}
+            assert genders == {"Female", "Male"}
+
+        req_bad_voice = urllib.request.Request(
+            f"{srv.index_url}api/action/preview_voice",
+            data=json.dumps({"voice": "bad;voice"}).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(req_bad_voice, timeout=3.0)
+            raise AssertionError("Expected 400 HTTPError")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
     finally:
         srv.stop()

@@ -394,10 +394,10 @@
 
               <div class="settings-two-col">
                 <div class="field-group">
-                  <label class="field-label" for="set-gemini-model">Gemini Modeli</label>
+                  <label class="field-label" for="set-gemini-model">Hızlı Gemini Modeli</label>
                   <select id="set-gemini-model">
-                    <option value="gemini-3.5-flash">gemini-3.5-flash (Önerilen)</option>
                     <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Ultra Hızlı)</option>
+                    <option value="gemini-3.5-flash">gemini-3.5-flash (Dengeli)</option>
                     <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview (Yüksek Akıl)</option>
                   </select>
                 </div>
@@ -417,6 +417,11 @@
                   <input type="text" id="set-ollama-url" placeholder="http://127.0.0.1:11434" />
                 </div>
               </div>
+
+              <label class="toggle-row">
+                <input type="checkbox" id="set-gemini-hybrid" checked />
+                <span>Hibrit Mod (Basit sohbetler Flash Lite, karmaşık analiz &amp; ekran görme Flash)</span>
+              </label>
             </div>
 
             <!-- Voice, Wake & Memory Card -->
@@ -433,9 +438,42 @@
                 </div>
                 <div class="field-group">
                   <label class="field-label" for="set-tts-voice">Seslendirme (TTS)</label>
-                  <select id="set-tts-voice">
-                    <option value="tr-TR-EmelNeural">tr-TR-EmelNeural (Kadın)</option>
-                    <option value="tr-TR-AhmetNeural">tr-TR-AhmetNeural (Erkek)</option>
+                  <div class="voice-select-row">
+                    <select id="set-tts-voice">
+                      <optgroup label="Türkçe Yerel Sesler">
+                        <option value="tr-TR-EmelNeural">Emel (Kadın • Türkçe)</option>
+                        <option value="tr-TR-AhmetNeural">Ahmet (Erkek • Türkçe)</option>
+                      </optgroup>
+                      <optgroup label="Çok Dilli Nöral Sesler (Türkçe Konuşur)">
+                        <option value="en-US-AvaMultilingualNeural">Ava (Kadın • Akıcı/Modern)</option>
+                        <option value="en-US-EmmaMultilingualNeural">Emma (Kadın • Yumuşak/Net)</option>
+                        <option value="pt-BR-ThalitaMultilingualNeural">Thalita (Kadın • Enerjik)</option>
+                        <option value="en-US-AndrewMultilingualNeural">Andrew (Erkek • Sıcak/Doğal)</option>
+                        <option value="en-US-BrianMultilingualNeural">Brian (Erkek • Tok/Derin)</option>
+                        <option value="en-AU-WilliamMultilingualNeural">William (Erkek • Dinamik)</option>
+                        <option value="it-IT-GiuseppeMultilingualNeural">Giuseppe (Erkek • Karakteristik)</option>
+                        <option value="ko-KR-HyunsuMultilingualNeural">Hyunsu (Erkek • Sakin)</option>
+                      </optgroup>
+                    </select>
+                    <button type="button" class="btn-outline" onclick="previewSelectedVoice()" title="Seçili sesi dinle">Dinle</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-two-col">
+                <div class="field-group">
+                  <label class="field-label" for="set-tts-engine">TTS Motoru</label>
+                  <select id="set-tts-engine">
+                    <option value="edge">Microsoft Edge Nöral (Doğal)</option>
+                    <option value="sapi">Windows SAPI (Çevrimdışı / Anında)</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="set-stt-model">Whisper STT Modeli</label>
+                  <select id="set-stt-model">
+                    <option value="large-v3-turbo">large-v3-turbo (En Doğru)</option>
+                    <option value="medium">medium</option>
+                    <option value="small">small (Hafif)</option>
                   </select>
                 </div>
               </div>
@@ -449,12 +487,8 @@
                   </select>
                 </div>
                 <div class="field-group">
-                  <label class="field-label" for="set-stt-model">Whisper STT Modeli</label>
-                  <select id="set-stt-model">
-                    <option value="large-v3-turbo">large-v3-turbo (En Doğru)</option>
-                    <option value="medium">medium</option>
-                    <option value="small">small (Hafif)</option>
-                  </select>
+                  <label class="field-label" for="set-silence-ms">Konuşma Bitiş Beklemesi (ms)</label>
+                  <input type="number" id="set-silence-ms" min="400" max="4000" step="50" value="850" />
                 </div>
               </div>
 

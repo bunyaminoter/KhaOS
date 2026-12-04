@@ -35,6 +35,9 @@ def create_provider(settings: BrainSettings) -> LLMProvider:
         return GeminiProvider(
             api_key=api_key,
             model=settings.gemini_model,
+            smart_model=settings.gemini_smart_model,
+            hybrid_routing=settings.gemini_hybrid_routing,
+            thinking_budget=settings.gemini_thinking_budget,
             timeout_s=settings.llm_timeout_s,
         )
     if settings.provider == "fake":

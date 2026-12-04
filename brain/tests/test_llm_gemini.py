@@ -109,3 +109,52 @@ async def test_gemini_http_error_does_not_leak_key() -> None:
         await conv.generate()
     assert "Gemini HTTP 400" in str(exc_info.value)
     assert "super-secret" not in str(exc_info.value)
+
+
+async def test_gemini_hybrid_routing_and_thinking_budget() -> None:
+    seen_urls: list[str] = []
+    seen_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_urls.append(str(request.url))
+        seen_bodies.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {"content": {"role": "model", "parts": [{"text": "Hazır."}]}}
+                ]
+            },
+        )
+
+    provider = GeminiProvider(
+        api_key="test-key",
+        model="gemini-3.5-flash-lite",
+        smart_model="gemini-3.5-flash",
+        hybrid_routing=True,
+        thinking_budget=0,
+        transport=httpx.MockTransport(handler),
+    )
+    conv = provider.new_conversation("SYS", [])
+
+    # 1) Simple query -> routes to fast lite model without thinkingConfig
+    conv.add_user("Ne yapıyorsun canım?")
+    await conv.generate()
+    assert "gemini-3.5-flash-lite:generateContent" in seen_urls[0]
+    assert "thinkingConfig" not in seen_bodies[0]["generationConfig"]
+
+    # 2) Complex query -> routes to smart model with thinkingBudget=0
+    conv.add_user("Bu hatayı detaylı analiz et ve nedenini açıkla")
+    await conv.generate()
+    assert "gemini-3.5-flash:generateContent" in seen_urls[1]
+    assert seen_bodies[1]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
+
+
+async def test_windows_sapi_tts_invokes_speak_fn() -> None:
+    from khaos_brain.audio.tts import WindowsSapiTTS
+
+    spoken: list[str] = []
+    tts = WindowsSapiTTS(speak_fn=lambda text: spoken.append(text) or True)
+    await tts.say("Merhaba KhaOS")
+    await tts.say("   ")
+    assert spoken == ["Merhaba KhaOS"]

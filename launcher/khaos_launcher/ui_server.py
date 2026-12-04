@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -54,15 +55,32 @@ _ALLOWED_CORE_ACTIONS = frozenset(
 _BRAIN_ALLOWED_FIELDS = (
     "provider",
     "gemini_model",
+    "gemini_smart_model",
+    "gemini_hybrid_routing",
     "ollama_model",
     "ollama_url",
     "memory_enabled",
     "wake_ack_phrase",
+    "tts_engine",
     "tts_voice",
     "language",
     "stt_model",
+    "silence_ms",
 )
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_VOICE_ID_RE = re.compile(r"^[a-z]{2,3}-[A-Z]{2}-[A-Za-z0-9]+$")
+_TTS_VOICES: tuple[dict[str, str], ...] = (
+    {"id": "tr-TR-EmelNeural", "label": "Emel (Türkçe • Kadın)", "gender": "Female", "group": "native"},
+    {"id": "tr-TR-AhmetNeural", "label": "Ahmet (Türkçe • Erkek)", "gender": "Male", "group": "native"},
+    {"id": "en-US-AvaMultilingualNeural", "label": "Ava (Çok Dilli • Kadın • Akıcı)", "gender": "Female", "group": "multi"},
+    {"id": "en-US-EmmaMultilingualNeural", "label": "Emma (Çok Dilli • Kadın • Yumuşak)", "gender": "Female", "group": "multi"},
+    {"id": "pt-BR-ThalitaMultilingualNeural", "label": "Thalita (Çok Dilli • Kadın • Enerjik)", "gender": "Female", "group": "multi"},
+    {"id": "en-US-AndrewMultilingualNeural", "label": "Andrew (Çok Dilli • Erkek • Sıcak)", "gender": "Male", "group": "multi"},
+    {"id": "en-US-BrianMultilingualNeural", "label": "Brian (Çok Dilli • Erkek • Tok/Derin)", "gender": "Male", "group": "multi"},
+    {"id": "en-AU-WilliamMultilingualNeural", "label": "William (Çok Dilli • Erkek • Dinamik)", "gender": "Male", "group": "multi"},
+    {"id": "it-IT-GiuseppeMultilingualNeural", "label": "Giuseppe (Çok Dilli • Erkek • Karakteristik)", "gender": "Male", "group": "multi"},
+    {"id": "ko-KR-HyunsuMultilingualNeural", "label": "Hyunsu (Çok Dilli • Erkek • Sakin)", "gender": "Male", "group": "multi"},
+)
 
 _MIME_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -209,20 +227,27 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                     200,
                     {
                         "provider": str(raw.get("provider") or "ollama"),
-                        "gemini_model": str(raw.get("gemini_model") or "gemini-3.5-flash"),
+                        "gemini_model": str(raw.get("gemini_model") or "gemini-3.5-flash-lite"),
+                        "gemini_smart_model": str(raw.get("gemini_smart_model") or "gemini-3.5-flash"),
+                        "gemini_hybrid_routing": bool(raw.get("gemini_hybrid_routing", True)),
                         "ollama_model": str(raw.get("ollama_model") or "qwen2.5:7b"),
                         "ollama_url": str(raw.get("ollama_url") or "http://127.0.0.1:11434"),
                         "memory_enabled": bool(raw.get("memory_enabled", True)),
                         "wake_ack_phrase": str(raw.get("wake_ack_phrase") or "Efendim?"),
+                        "tts_engine": str(raw.get("tts_engine") or "edge"),
                         "tts_voice": str(raw.get("tts_voice") or "tr-TR-EmelNeural"),
                         "language": str(raw.get("language") or "tr"),
                         "stt_model": str(raw.get("stt_model") or "large-v3-turbo"),
+                        "silence_ms": int(raw.get("silence_ms") or 850),
                         "gemini_key_configured": bool(key_val),
                         "gemini_key_length": len(key_val),
                         "google_credentials_present": (cfg_dir / "google_credentials.json").is_file(),
                         "google_token_present": (cfg_dir / "google_token.json").is_file(),
                     },
                 )
+                return
+            if path == "/api/voices":
+                self._send_json(200, {"voices": list(_TTS_VOICES)})
                 return
             if path == "/api/memory":
                 qs = urllib.parse.parse_qs(parsed.query)
@@ -358,8 +383,13 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
             for field in _BRAIN_ALLOWED_FIELDS:
                 if field == "provider" or field not in body:
                     continue
-                if field == "memory_enabled":
+                if field in {"memory_enabled", "gemini_hybrid_routing"}:
                     existing[field] = bool(body[field])
+                elif field == "silence_ms":
+                    try:
+                        existing[field] = max(400, min(4000, int(body[field])))
+                    except (TypeError, ValueError):
+                        pass
                 else:
                     existing[field] = str(body[field]).strip()
             new_key = body.get("gemini_api_key")
@@ -465,6 +495,37 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                     "message": "Tarayıcıda Google OAuth yetkilendirme ekranı açılıyor...",
                 },
             )
+            return
+
+        if self.path == "/api/action/preview_voice":
+            voice = str(body.get("voice") or "").strip()
+            if not _VOICE_ID_RE.match(voice):
+                self._send_json(400, {"ok": False, "error": "Geçersiz ses kimliği"})
+                return
+            preview_text = (
+                str(body.get("text") or "Merhaba, ben KhaOS. Bu sesle konuşmamı ister misin?").strip()[:160]
+                or "Merhaba, ben KhaOS."
+            )
+            try:
+                brain_py = get_venv_python(
+                    self._ui.manager.repo_root,
+                    "brain",
+                    prefer_windowless=True,
+                )
+                snippet = (
+                    "import asyncio, sys; "
+                    "from khaos_brain.audio.tts import EdgeTTS; "
+                    "asyncio.run(EdgeTTS(voice=sys.argv[1]).say(sys.argv[2]))"
+                )
+                subprocess.Popen(
+                    [str(brain_py), "-c", snippet, voice, preview_text],
+                    cwd=str(self._ui.manager.repo_root / "brain"),
+                    creationflags=_CREATE_NO_WINDOW,
+                )
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(200, {"ok": True, "voice": voice})
             return
 
         self._send_json(404, {"ok": False, "error": "Unknown API action"})

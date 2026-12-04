@@ -29,6 +29,18 @@ class NullTTS:
         print(f"🤖 KhaOS: {text}", flush=True)
 
 
+class WindowsSapiTTS:
+    """Instant offline Windows SAPI5 speech synthesis backend."""
+
+    def __init__(self, *, speak_fn: Callable[[str], bool] | None = None) -> None:
+        self._speak = speak_fn or speak_offline_windows_sync
+
+    async def say(self, text: str) -> None:
+        if not text.strip():
+            return
+        await asyncio.to_thread(self._speak, text)
+
+
 def decode_mp3_to_pcm(mp3_bytes: bytes, sample_rate: int = 24000) -> np.ndarray:
     """Decode MP3 bytes into mono int16 PCM samples."""
     import miniaudio

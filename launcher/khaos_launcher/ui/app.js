@@ -503,13 +503,16 @@ async function refreshBrainSettings() {
   const s = await apiGet('/api/brain_settings');
   selectProvider(s.provider === 'ollama' ? 'ollama' : 'gemini');
 
-  document.getElementById('set-gemini-model').value = s.gemini_model || 'gemini-3.5-flash';
+  document.getElementById('set-gemini-model').value = s.gemini_model || 'gemini-3.5-flash-lite';
+  document.getElementById('set-gemini-hybrid').checked = Boolean(s.gemini_hybrid_routing ?? true);
   document.getElementById('set-ollama-model').value = s.ollama_model || 'qwen2.5:7b';
   document.getElementById('set-ollama-url').value = s.ollama_url || 'http://127.0.0.1:11434';
   document.getElementById('set-wake-ack').value = s.wake_ack_phrase || 'Efendim?';
+  document.getElementById('set-tts-engine').value = s.tts_engine || 'edge';
   document.getElementById('set-tts-voice').value = s.tts_voice || 'tr-TR-EmelNeural';
   document.getElementById('set-language').value = s.language || 'tr';
   document.getElementById('set-stt-model').value = s.stt_model || 'large-v3-turbo';
+  document.getElementById('set-silence-ms').value = String(s.silence_ms || 850);
   document.getElementById('set-memory-enabled').checked = Boolean(s.memory_enabled);
 
   const keyBadge = document.getElementById('settings-key-badge');
@@ -530,12 +533,15 @@ async function saveBrainSettings(restartAfter) {
   const payload = {
     provider: appState.selectedProvider,
     gemini_model: document.getElementById('set-gemini-model').value,
+    gemini_hybrid_routing: document.getElementById('set-gemini-hybrid').checked,
     ollama_model: document.getElementById('set-ollama-model').value.trim() || 'qwen2.5:7b',
     ollama_url: document.getElementById('set-ollama-url').value.trim() || 'http://127.0.0.1:11434',
     wake_ack_phrase: document.getElementById('set-wake-ack').value.trim() || 'Efendim?',
+    tts_engine: document.getElementById('set-tts-engine').value,
     tts_voice: document.getElementById('set-tts-voice').value,
     language: document.getElementById('set-language').value,
     stt_model: document.getElementById('set-stt-model').value,
+    silence_ms: parseInt(document.getElementById('set-silence-ms').value, 10) || 850,
     memory_enabled: document.getElementById('set-memory-enabled').checked,
     restart: Boolean(restartAfter),
   };
@@ -563,6 +569,16 @@ async function connectGoogleWorkspace() {
   showToast(data.message || data.error || 'Google bağlantı işlemi başlatıldı');
   if (status === 200) {
     setTimeout(refreshBrainSettings, 4000);
+  }
+}
+
+async function previewSelectedVoice() {
+  const voice = document.getElementById('set-tts-voice').value;
+  if (!voice) return;
+  showToast('Ses örneği oynatılıyor...');
+  const { status, data } = await apiPost('/api/action/preview_voice', { voice });
+  if (status >= 400 || data?.ok === false) {
+    showToast(data?.error || 'Ses önizlenemedi');
   }
 }
 

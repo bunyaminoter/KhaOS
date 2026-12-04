@@ -1237,6 +1237,17 @@ select:focus {
   color: var(--text-muted);
 }
 
+.voice-select-row {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.voice-select-row select {
+  flex: 1;
+  min-width: 0;
+}
+
 .status-pill {
   padding: 4px 10px;
   border-radius: 999px;
