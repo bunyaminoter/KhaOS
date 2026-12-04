@@ -514,7 +514,7 @@ async function refreshBrainSettings() {
   const activeProv = ['groq', 'gemini', 'ollama'].includes(s.provider) ? s.provider : 'gemini';
   selectProvider(activeProv);
 
-  document.getElementById('set-groq-model').value = s.groq_model || 'llama-3.3-70b-versatile';
+  document.getElementById('set-groq-model').value = s.groq_model || 'qwen/qwen3.8-27b';
   document.getElementById('set-gemini-model').value = s.gemini_model || 'gemini-3.5-flash-lite';
   document.getElementById('set-gemini-hybrid').checked = Boolean(s.gemini_hybrid_routing ?? true);
   document.getElementById('set-ollama-model').value = s.ollama_model || 'qwen2.5:7b';

@@ -229,7 +229,7 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                     200,
                     {
                         "provider": str(raw.get("provider") or "ollama"),
-                        "groq_model": str(raw.get("groq_model") or "llama-3.3-70b-versatile"),
+                        "groq_model": str(raw.get("groq_model") or "qwen/qwen3.8-27b"),
                         "gemini_model": str(raw.get("gemini_model") or "gemini-3.5-flash-lite"),
                         "gemini_smart_model": str(raw.get("gemini_smart_model") or "gemini-3.5-flash"),
                         "gemini_hybrid_routing": bool(raw.get("gemini_hybrid_routing", True)),

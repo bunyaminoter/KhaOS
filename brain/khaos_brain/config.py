@@ -91,7 +91,7 @@ class BrainSettings(BaseModel):
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:7b"
     ollama_vision_model: str = "llama3.2-vision"
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "qwen/qwen3.8-27b"
     groq_api_key: str | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_smart_model: str = "gemini-3.5-flash"

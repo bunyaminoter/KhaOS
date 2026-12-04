@@ -22,7 +22,7 @@ from khaos_brain.tools import ToolSpec, strip_ollama_metadata
 logger = logging.getLogger(__name__)
 
 _GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
-_FALLBACK_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+_FALLBACK_STATUS_CODES = frozenset({404, 429, 500, 502, 503, 504})
 
 
 def _format_groq_tools(tools: list[ToolSpec]) -> list[dict[str, Any]]:
@@ -219,7 +219,7 @@ class GroqProvider(LLMProvider):
         self,
         *,
         api_key: str,
-        model: str = "llama-3.3-70b-versatile",
+        model: str = "qwen/qwen3.8-27b",
         fallback_provider: LLMProvider | None = None,
         hybrid_routing: bool = True,
         timeout_s: float = 45.0,
