@@ -8,7 +8,7 @@ import time
 import numpy as np
 import pytest
 
-from khaos_brain.audio.stt import CONFIRM_HOTWORDS, CONFIRM_PROMPT, WAKE_HOTWORDS
+from khaos_brain.audio.stt import CONFIRM_HOTWORDS, CONFIRM_PROMPT, WAKE_PROMPT
 from khaos_brain.config import BrainSettings
 from khaos_brain.voice_loop import run_voice
 
@@ -97,7 +97,7 @@ async def test_voice_loop_wait_for_command_plays_beep_and_runs_command() -> None
 
     assert len(beeps) == 1
     assert stt.prompts == [
-        None,
+        WAKE_PROMPT,
         settings.stt_command_prompt,
     ]
     assert agent.calls == ["ses seviyesi kaç?"]
@@ -280,7 +280,7 @@ async def test_voice_loop_actively_listens_for_confirmation_after_prompt() -> No
         )
 
     assert stt.calls == [
-        (None, WAKE_HOTWORDS),
+        (WAKE_PROMPT, None),
         (settings.stt_command_prompt, None),
         (CONFIRM_PROMPT, CONFIRM_HOTWORDS),
     ]

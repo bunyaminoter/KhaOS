@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 
 CONFIRM_PROMPT = "Evet, onaylıyorum, onayla, tamam, olur, hayır, iptal, vazgeç."
 CONFIRM_HOTWORDS = "evet onaylıyorum onayla tamam olur hayır iptal vazgeç"
+WAKE_PROMPT = (
+    "Hey Kaos, Kaos. Merhaba, nasılsın, WhatsApp aç, Spotify aç, "
+    "YouTube'da aç, Visual Studio aç, Chrome aç, Google'da araştır, sesi yüzde."
+)
 WAKE_HOTWORDS = "Hey KhaOS, Hey Kaos"
 SESSION_WAKE_HOTWORDS = "KhaOS, Kaos"
 
@@ -71,8 +75,8 @@ def normalize_speech_audio(audio_int16: np.ndarray) -> np.ndarray:
         return audio_f32
     audio_f32 = audio_f32 - float(np.mean(audio_f32))
     peak = float(np.max(np.abs(audio_f32)))
-    if 0.015 < peak < 0.55:
-        gain = min(4.0, 0.65 / peak)
+    if 0.008 < peak < 0.55:
+        gain = min(6.0, 0.70 / peak)
         audio_f32 = np.clip(audio_f32 * gain, -1.0, 1.0)
     return np.ascontiguousarray(audio_f32, dtype=np.float32)
 
@@ -130,7 +134,7 @@ class WhisperSTT:
         self,
         audio_int16: np.ndarray,
         initial_prompt: str | None = None,
-        vad_filter: bool = True,
+        vad_filter: bool = False,
         hotwords: str | None = None,
     ) -> str:
         self.warmup()
@@ -147,7 +151,7 @@ class WhisperSTT:
                 "beam_size": self._settings.stt_beam_size,
                 "vad_filter": vad_filter,
                 "condition_on_previous_text": False,
-                "no_speech_threshold": 0.65,
+                "no_speech_threshold": 0.80,
             }
             if initial_prompt:
                 kwargs["initial_prompt"] = initial_prompt
@@ -194,7 +198,7 @@ class WhisperSTT:
         audio_int16: np.ndarray,
         *,
         initial_prompt: str | None = None,
-        vad_filter: bool = True,
+        vad_filter: bool = False,
         hotwords: str | None = None,
     ) -> str:
         """Transcribe int16 16 kHz audio to text on a worker thread."""

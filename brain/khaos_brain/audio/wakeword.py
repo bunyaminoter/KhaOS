@@ -53,6 +53,8 @@ _KHAOS_NAME_TOKENS = frozenset(
         "kayos",
         "chaos",
         "caos",
+        "kals",
+        "kaaos",
         "kalsu",
         "klaus",
         "kahos",

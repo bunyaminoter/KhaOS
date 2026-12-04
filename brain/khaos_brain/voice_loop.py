@@ -18,8 +18,7 @@ from khaos_brain.audio.mic import MicStream
 from khaos_brain.audio.stt import (
     CONFIRM_HOTWORDS,
     CONFIRM_PROMPT,
-    SESSION_WAKE_HOTWORDS,
-    WAKE_HOTWORDS,
+    WAKE_PROMPT,
     WhisperSTT,
 )
 from khaos_brain.audio.tts import NullTTS, TTSBackend, WakeAckSpeaker
@@ -400,12 +399,13 @@ async def run_voice(
         state.set_phase("idle", detail="Hey KhaOS bekleniyor")
         state.add_event("system", f"KhaOS Brain dinlemede [{', '.join(triggers)}]")
 
-    pre_roll: deque[np.ndarray] = deque(maxlen=8)
+    pre_roll: deque[np.ndarray] = deque(maxlen=10)
     noise_rms = 100.0
     pending_asked_at = 0.0
     last_level_ts = 0.0
     session_active = False
-    cmd_prompt, cmd_hotwords = await _build_dynamic_stt_vocab(agent, settings)
+    cmd_prompt, _ = await _build_dynamic_stt_vocab(agent, settings)
+    cmd_hotwords = None
 
     def _idle_label() -> str:
         return "Oturum açık ('KhaOS' demen yeterli)" if session_active else "Hey KhaOS bekleniyor"
@@ -521,7 +521,7 @@ async def run_voice(
                     if (now - last_level_ts) >= 0.06:
                         last_level_ts = now
                         state.set_audio_level(min(1.0, rms / 2200.0))
-                threshold = min(max(noise_rms * 2.5, 300.0), 750.0)
+                threshold = min(max(noise_rms * 2.2, 260.0), 650.0)
                 if rms < threshold:
                     pre_roll.append(frame)
                     noise_rms = 0.95 * noise_rms + 0.05 * min(rms, 300.0)
@@ -558,8 +558,8 @@ async def run_voice(
                     text = await _transcribe_audio(
                         stt,
                         audio,
-                        initial_prompt=None,
-                        hotwords=SESSION_WAKE_HOTWORDS if session_active else WAKE_HOTWORDS,
+                        initial_prompt=WAKE_PROMPT,
+                        hotwords=None,
                     )
                 if not text:
                     continue
