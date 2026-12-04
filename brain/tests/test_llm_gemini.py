@@ -158,3 +158,41 @@ async def test_windows_sapi_tts_invokes_speak_fn() -> None:
     await tts.say("Merhaba KhaOS")
     await tts.say("   ")
     assert spoken == ["Merhaba KhaOS"]
+
+
+async def test_gemini_503_retries_and_falls_back_to_smart_model() -> None:
+    seen_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_urls.append(str(request.url))
+        if "gemini-3.5-flash-lite:generateContent" in str(request.url):
+            return httpx.Response(
+                503,
+                json={"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {"content": {"role": "model", "parts": [{"text": "Yedek modelden yanıt."}]}}
+                ]
+            },
+        )
+
+    provider = GeminiProvider(
+        api_key="test-key",
+        model="gemini-3.5-flash-lite",
+        smart_model="gemini-3.5-flash",
+        hybrid_routing=True,
+        thinking_budget=0,
+        retry_delay_s=0.0,
+        transport=httpx.MockTransport(handler),
+    )
+    conv = provider.new_conversation("SYS", [])
+    conv.add_user("Naber?")
+    res = await conv.generate()
+    assert res.text == "Yedek modelden yanıt."
+    assert len(seen_urls) == 3
+    assert "gemini-3.5-flash-lite" in seen_urls[0]
+    assert "gemini-3.5-flash-lite" in seen_urls[1]
+    assert "gemini-3.5-flash:generateContent" in seen_urls[2]

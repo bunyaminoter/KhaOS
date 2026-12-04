@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -21,6 +23,52 @@ from khaos_brain.tools import ToolSpec, sanitize_schema
 logger = logging.getLogger(__name__)
 
 _GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+_TRANSIENT_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
+
+
+async def _post_gemini_with_fallback(
+    *,
+    client: httpx.AsyncClient,
+    api_key: str,
+    models: list[str],
+    build_body_fn: Callable[[str], dict[str, Any]],
+    retry_delay_s: float = 0.5,
+) -> httpx.Response:
+    """POST to Gemini generateContent with transient retry and fallback across models."""
+    candidates = list(dict.fromkeys(m for m in models if m))
+    headers = {
+        "x-goog-api-key": api_key,
+        "Content-Type": "application/json",
+    }
+    last_resp: httpx.Response | None = None
+
+    for model in candidates:
+        url = f"{_GEMINI_API_BASE}/{model}:generateContent"
+        body = build_body_fn(model)
+        for attempt in range(2):
+            try:
+                resp = await client.post(url, headers=headers, json=body)
+            except (httpx.ConnectError, httpx.TimeoutException, httpx.RequestError) as exc:
+                raise LLMUnavailableError("Gemini API'ye ulaşılamadı.") from exc
+
+            if resp.status_code < 400:
+                return resp
+
+            last_resp = resp
+            if resp.status_code not in _TRANSIENT_HTTP_CODES:
+                raise LLMError(f"Gemini HTTP {resp.status_code}: {resp.text[:300]}")
+
+            logger.warning(
+                "Gemini HTTP %d on model=%s (attempt %d/2); retrying/falling back",
+                resp.status_code,
+                model,
+                attempt + 1,
+            )
+            if attempt == 0 and retry_delay_s > 0:
+                await asyncio.sleep(retry_delay_s)
+
+    assert last_resp is not None
+    raise LLMError(f"Gemini HTTP {last_resp.status_code}: {last_resp.text[:300]}")
 
 _COMPLEX_KEYWORDS = (
     "analiz",
@@ -90,6 +138,7 @@ class GeminiConversation(Conversation):
         smart_model: str | None = None,
         hybrid_routing: bool = False,
         thinking_budget: int | None = None,
+        retry_delay_s: float = 0.5,
     ) -> None:
         self._client = client
         self._api_key = api_key
@@ -97,6 +146,7 @@ class GeminiConversation(Conversation):
         self._smart_model = smart_model
         self._hybrid_routing = hybrid_routing
         self._thinking_budget = thinking_budget
+        self._retry_delay_s = retry_delay_s
         self._turn_model = model
         self._system_prompt = system_prompt
         self._tools = _format_gemini_tools(tools)
@@ -112,29 +162,33 @@ class GeminiConversation(Conversation):
         self._contents.append({"role": "user", "parts": [{"text": text}]})
 
     async def generate(self) -> LLMResponse:
-        url = f"{_GEMINI_API_BASE}/{self._turn_model}:generateContent"
-        headers = {
-            "x-goog-api-key": self._api_key,
-            "Content-Type": "application/json",
-        }
-        gen_cfg: dict[str, Any] = {"temperature": 0.2}
-        if self._thinking_budget is not None and "lite" not in self._turn_model.lower():
-            gen_cfg["thinkingConfig"] = {"thinkingBudget": self._thinking_budget}
-        body: dict[str, Any] = {
-            "systemInstruction": {"parts": [{"text": self._system_prompt}]},
-            "contents": self._contents,
-            "generationConfig": gen_cfg,
-        }
-        if self._tools:
-            body["tools"] = self._tools
+        alternate = (
+            self._model if self._turn_model == self._smart_model else self._smart_model
+        )
+        candidate_models = [self._turn_model]
+        if alternate:
+            candidate_models.append(alternate)
 
-        try:
-            resp = await self._client.post(url, headers=headers, json=body)
-        except (httpx.ConnectError, httpx.TimeoutException, httpx.RequestError) as exc:
-            raise LLMUnavailableError("Gemini API'ye ulaşılamadı.") from exc
+        def _build_body(target_model: str) -> dict[str, Any]:
+            gen_cfg: dict[str, Any] = {"temperature": 0.2}
+            if self._thinking_budget is not None and "lite" not in target_model.lower():
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": self._thinking_budget}
+            payload: dict[str, Any] = {
+                "systemInstruction": {"parts": [{"text": self._system_prompt}]},
+                "contents": self._contents,
+                "generationConfig": gen_cfg,
+            }
+            if self._tools:
+                payload["tools"] = self._tools
+            return payload
 
-        if resp.status_code >= 400:
-            raise LLMError(f"Gemini HTTP {resp.status_code}: {resp.text[:300]}")
+        resp = await _post_gemini_with_fallback(
+            client=self._client,
+            api_key=self._api_key,
+            models=candidate_models,
+            build_body_fn=_build_body,
+            retry_delay_s=self._retry_delay_s,
+        )
 
         try:
             data = resp.json()
@@ -214,6 +268,7 @@ class GeminiProvider(LLMProvider):
         smart_model: str | None = None,
         hybrid_routing: bool = False,
         thinking_budget: int | None = 0,
+        retry_delay_s: float = 0.5,
         timeout_s: float = 60.0,
         transport: httpx.AsyncBaseTransport | None = None,
         client: httpx.AsyncClient | None = None,
@@ -223,6 +278,7 @@ class GeminiProvider(LLMProvider):
         self._smart_model = smart_model
         self._hybrid_routing = hybrid_routing
         self._thinking_budget = thinking_budget
+        self._retry_delay_s = retry_delay_s
         self._client = client or httpx.AsyncClient(
             timeout=timeout_s,
             transport=transport,
@@ -238,6 +294,7 @@ class GeminiProvider(LLMProvider):
             smart_model=self._smart_model,
             hybrid_routing=self._hybrid_routing,
             thinking_budget=self._thinking_budget,
+            retry_delay_s=self._retry_delay_s,
         )
 
     async def analyze_image(
@@ -248,43 +305,44 @@ class GeminiProvider(LLMProvider):
     ) -> str:
         """Analyze a screenshot or image using Gemini's native multimodal vision API."""
         vision_model = self._smart_model or self._model
-        url = f"{_GEMINI_API_BASE}/{vision_model}:generateContent"
-        headers = {
-            "x-goog-api-key": self._api_key,
-            "Content-Type": "application/json",
-        }
-        gen_cfg: dict[str, Any] = {"temperature": 0.2}
-        if self._thinking_budget is not None and "lite" not in vision_model.lower():
-            gen_cfg["thinkingConfig"] = {"thinkingBudget": self._thinking_budget}
-        body: dict[str, Any] = {
-            "systemInstruction": {
-                "parts": [
-                    {
-                        "text": (
-                            "Kullanıcının bilgisayar ekran görüntüsünü Türkçe olarak, kısa ve net açıkla. "
-                            "Hata varsa sebebini ve kısa çözümünü söyle."
-                        )
-                    }
-                ]
-            },
-            "contents": [
-                {
-                    "role": "user",
-                    "parts": [
-                        {"text": prompt},
-                        {"inlineData": {"mimeType": mime_type, "data": image_b64}},
-                    ],
-                }
-            ],
-            "generationConfig": gen_cfg,
-        }
-        try:
-            resp = await self._client.post(url, headers=headers, json=body)
-        except (httpx.ConnectError, httpx.TimeoutException, httpx.RequestError) as exc:
-            raise LLMUnavailableError("Gemini API'ye ulaşılamadı.") from exc
+        candidate_models = [vision_model]
+        if self._model and self._model != vision_model:
+            candidate_models.append(self._model)
 
-        if resp.status_code >= 400:
-            raise LLMError(f"Gemini HTTP {resp.status_code}: {resp.text[:300]}")
+        def _build_body(target_model: str) -> dict[str, Any]:
+            gen_cfg: dict[str, Any] = {"temperature": 0.2}
+            if self._thinking_budget is not None and "lite" not in target_model.lower():
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": self._thinking_budget}
+            return {
+                "systemInstruction": {
+                    "parts": [
+                        {
+                            "text": (
+                                "Kullanıcının bilgisayar ekran görüntüsünü Türkçe olarak, kısa ve net açıkla. "
+                                "Hata varsa sebebini ve kısa çözümünü söyle."
+                            )
+                        }
+                    ]
+                },
+                "contents": [
+                    {
+                        "role": "user",
+                        "parts": [
+                            {"text": prompt},
+                            {"inlineData": {"mimeType": mime_type, "data": image_b64}},
+                        ],
+                    }
+                ],
+                "generationConfig": gen_cfg,
+            }
+
+        resp = await _post_gemini_with_fallback(
+            client=self._client,
+            api_key=self._api_key,
+            models=candidate_models,
+            build_body_fn=_build_body,
+            retry_delay_s=self._retry_delay_s,
+        )
 
         try:
             data = resp.json()

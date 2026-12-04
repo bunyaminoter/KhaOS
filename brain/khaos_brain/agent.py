@@ -1305,6 +1305,12 @@ class Agent:
             return str(exc)
         except LLMError as exc:
             logger.error("LLM error: %s", exc)
-            return f"Yapay zekâ yanıt veremedi: {exc}"
+            err_str = str(exc)
+            lower_err = err_str.lower()
+            if "503" in err_str or "unavailable" in lower_err or "high demand" in lower_err:
+                return "Yapay zekâ sunucusu şu an yoğun, lütfen birazdan tekrar dene."
+            if "429" in err_str or "resource_exhausted" in lower_err or "quota" in lower_err:
+                return "Yapay zekâ kullanım limiti geçici olarak doldu, birazdan tekrar dene."
+            return "Yapay zekâ şu an yanıt veremedi, lütfen tekrar dene."
         finally:
             self._conversation.trim(self._settings.history_turns)

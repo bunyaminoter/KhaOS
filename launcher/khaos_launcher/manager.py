@@ -15,6 +15,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
+import psutil
+
 from khaos_launcher.paths import (
     find_ollama_exe,
     get_logs_dir,
@@ -54,6 +56,29 @@ def unload_ollama_model(ollama_url: str, model: str, *, timeout_s: float = 5.0) 
     except Exception as exc:
         logger.debug("Ollama VRAM unload skipped (%s): %s", endpoint, exc)
         return False
+
+
+def _terminate_orphan_brain_processes() -> None:
+    """Terminate any lingering khaos_brain processes to prevent duplicate audio/LLM loops."""
+    for proc in psutil.process_iter(["pid", "cmdline"]):
+        try:
+            cmdline = proc.info.get("cmdline") or []
+            joined = " ".join(cmdline)
+            if "-m khaos_brain" in joined or (
+                "-m" in cmdline and "khaos_brain" in cmdline
+            ):
+                if sys.platform == "win32":
+                    subprocess.run(
+                        ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                        creationflags=_CREATE_NO_WINDOW,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=False,
+                    )
+                else:
+                    proc.terminate()
+        except Exception:
+            continue
 
 
 def _terminate_process(proc: Any, name: str) -> None:
@@ -229,6 +254,8 @@ class ServiceManager:
         with self._lock:
             _terminate_process(self._brain_proc, "khaos_brain")
             self._brain_proc = None
+            if self._popen is subprocess.Popen:
+                _terminate_orphan_brain_processes()
 
             if self._owns_core:
                 _terminate_process(self._core_proc, "khaos_core")
