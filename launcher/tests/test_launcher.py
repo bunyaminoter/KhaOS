@@ -362,12 +362,14 @@ def test_local_ui_server_brain_settings_memory_and_core_allowlist(tmp_path: Path
     cfg_dir = tmp_path / "cfg"
     cfg_dir.mkdir(parents=True, exist_ok=True)
     secret_key = "fake-test-gemini-secret-value-999"
+    groq_secret = "fake-test-groq-secret-value-777"
     (cfg_dir / "brain.json").write_text(
         json.dumps(
             {
                 "provider": "gemini",
                 "gemini_model": "gemini-3.5-flash",
                 "gemini_api_key": secret_key,
+                "groq_api_key": groq_secret,
                 "memory_enabled": True,
             }
         ),
@@ -386,21 +388,25 @@ def test_local_ui_server_brain_settings_memory_and_core_allowlist(tmp_path: Path
     try:
         headers = {"X-UI-Token": srv.ui_token, "Content-Type": "application/json"}
 
-        # 1) GET /api/brain_settings must never expose gemini_api_key
+        # 1) GET /api/brain_settings must never expose gemini_api_key or groq_api_key
         req_get = urllib.request.Request(f"{srv.index_url}api/brain_settings", headers=headers)
         with urllib.request.urlopen(req_get, timeout=3.0) as resp:
             raw_text = resp.read().decode("utf-8")
             assert secret_key not in raw_text
+            assert groq_secret not in raw_text
             data = json.loads(raw_text)
             assert data["provider"] == "gemini"
             assert data["gemini_key_configured"] is True
             assert data["gemini_key_length"] == len(secret_key)
+            assert data["groq_key_configured"] is True
+            assert data["groq_key_length"] == len(groq_secret)
             assert "gemini_api_key" not in data
+            assert "groq_api_key" not in data
 
-        # 2) POST /api/brain_settings updates settings while preserving existing gemini_api_key
+        # 2) POST /api/brain_settings updates settings while preserving existing keys
         req_post = urllib.request.Request(
             f"{srv.index_url}api/brain_settings",
-            data=json.dumps({"provider": "gemini", "gemini_model": "gemini-3.5-flash-lite", "memory_enabled": False}).encode("utf-8"),
+            data=json.dumps({"provider": "groq", "groq_model": "llama-3.1-8b-instant", "gemini_model": "gemini-3.5-flash-lite", "memory_enabled": False}).encode("utf-8"),
             headers=headers,
             method="POST",
         )
@@ -408,9 +414,12 @@ def test_local_ui_server_brain_settings_memory_and_core_allowlist(tmp_path: Path
             res = json.loads(resp.read().decode("utf-8"))
             assert res["ok"] is True
         saved_brain = json.loads((cfg_dir / "brain.json").read_text(encoding="utf-8"))
+        assert saved_brain["provider"] == "groq"
+        assert saved_brain["groq_model"] == "llama-3.1-8b-instant"
         assert saved_brain["gemini_model"] == "gemini-3.5-flash-lite"
         assert saved_brain["memory_enabled"] is False
         assert saved_brain["gemini_api_key"] == secret_key
+        assert saved_brain["groq_api_key"] == groq_secret
 
         # 3) Memory save, FTS search (Turkish), and delete
         req_save_mem = urllib.request.Request(

@@ -178,7 +178,11 @@ function renderSnapshot(snap) {
   const llmChip = document.getElementById('header-llm-chip');
   llmChip.className = `llm-chip ${provider === 'ollama' ? 'ollama' : ''}`;
   document.getElementById('header-llm-text').textContent =
-    provider === 'gemini' ? `Gemini • ${modelName}` : `Ollama • ${modelName}`;
+    provider === 'groq'
+      ? `Groq LPU • ${modelName}`
+      : provider === 'gemini'
+        ? `Gemini • ${modelName}`
+        : `Ollama • ${modelName}`;
 
   const gpuTitle = gpu.available ? gpu.name : 'Dahili Grafik';
   document.getElementById('hw-subtitle').textContent = `${hw.cpu_name || 'CPU'}  •  ${gpuTitle}`;
@@ -234,7 +238,13 @@ function renderSnapshot(snap) {
   const llmTitle = document.getElementById('llm-card-title');
   const llmPrimary = document.getElementById('llm-primary');
   const llmMeta = document.getElementById('llm-meta');
-  if (provider === 'gemini') {
+  if (provider === 'groq') {
+    llmTitle.textContent = 'Groq LPU (Katmanlı)';
+    llmBadge.textContent = svc.brain_online ? 'KATMANLI AKTİF' : 'HAZIR';
+    llmBadge.className = `conn-badge ${svc.brain_online ? 'online' : 'warn'}`;
+    llmPrimary.textContent = modelName;
+    llmMeta.textContent = 'Groq (Hızlı) + Gemini (Yedek/Görme)';
+  } else if (provider === 'gemini') {
     llmTitle.textContent = 'Google Gemini Cloud';
     llmBadge.textContent = svc.brain_online ? 'BULUT AKTİF' : 'HAZIR';
     llmBadge.className = `conn-badge ${svc.brain_online ? 'online' : 'warn'}`;
@@ -501,8 +511,10 @@ function selectProvider(prov) {
 
 async function refreshBrainSettings() {
   const s = await apiGet('/api/brain_settings');
-  selectProvider(s.provider === 'ollama' ? 'ollama' : 'gemini');
+  const activeProv = ['groq', 'gemini', 'ollama'].includes(s.provider) ? s.provider : 'gemini';
+  selectProvider(activeProv);
 
+  document.getElementById('set-groq-model').value = s.groq_model || 'llama-3.3-70b-versatile';
   document.getElementById('set-gemini-model').value = s.gemini_model || 'gemini-3.5-flash-lite';
   document.getElementById('set-gemini-hybrid').checked = Boolean(s.gemini_hybrid_routing ?? true);
   document.getElementById('set-ollama-model').value = s.ollama_model || 'qwen2.5:7b';
@@ -516,8 +528,10 @@ async function refreshBrainSettings() {
   document.getElementById('set-memory-enabled').checked = Boolean(s.memory_enabled);
 
   const keyBadge = document.getElementById('settings-key-badge');
-  keyBadge.textContent = s.gemini_key_configured ? 'API Anahtarı: Kayıtlı' : 'API Anahtarı: Eksik';
-  keyBadge.className = `status-pill ${s.gemini_key_configured ? 'ok' : 'warn'}`;
+  const gText = s.gemini_key_configured ? 'Gemini ✓' : 'Gemini ✗';
+  const qText = s.groq_key_configured ? 'Groq ✓' : 'Groq ✗';
+  keyBadge.textContent = `${qText} • ${gText}`;
+  keyBadge.className = `status-pill ${(s.gemini_key_configured || s.groq_key_configured) ? 'ok' : 'warn'}`;
 
   const credsBadge = document.getElementById('google-creds-badge');
   credsBadge.textContent = s.google_credentials_present ? 'Credentials: Hazır' : 'Credentials: Yok';
@@ -530,8 +544,10 @@ async function refreshBrainSettings() {
 
 async function saveBrainSettings(restartAfter) {
   const newKey = document.getElementById('set-gemini-key').value.trim();
+  const newGroqKey = document.getElementById('set-groq-key').value.trim();
   const payload = {
     provider: appState.selectedProvider,
+    groq_model: document.getElementById('set-groq-model').value,
     gemini_model: document.getElementById('set-gemini-model').value,
     gemini_hybrid_routing: document.getElementById('set-gemini-hybrid').checked,
     ollama_model: document.getElementById('set-ollama-model').value.trim() || 'qwen2.5:7b',
@@ -548,10 +564,14 @@ async function saveBrainSettings(restartAfter) {
   if (newKey) {
     payload.gemini_api_key = newKey;
   }
+  if (newGroqKey) {
+    payload.groq_api_key = newGroqKey;
+  }
 
   const { status, data } = await apiPost('/api/brain_settings', payload);
   if (status === 200 && data.ok) {
     document.getElementById('set-gemini-key').value = '';
+    document.getElementById('set-groq-key').value = '';
     showToast(
       restartAfter
         ? 'Ayarlar kaydedildi, servisler yeniden başlatılıyor...'

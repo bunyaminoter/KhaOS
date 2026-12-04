@@ -87,10 +87,12 @@ class BrainSettings(BaseModel):
 
     core_url: str = "ws://127.0.0.1:8765/ws"
     core_token: str | None = None
-    provider: Literal["ollama", "gemini", "fake"] = "ollama"
+    provider: Literal["ollama", "gemini", "groq", "fake"] = "ollama"
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:7b"
     ollama_vision_model: str = "llama3.2-vision"
+    groq_model: str = "llama-3.3-70b-versatile"
+    groq_api_key: str | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_smart_model: str = "gemini-3.5-flash"
     gemini_hybrid_routing: bool = True
@@ -179,3 +181,8 @@ def resolve_core_token(settings: BrainSettings) -> str:
 def resolve_gemini_key(settings: BrainSettings) -> str | None:
     """Resolve Gemini API key from environment variable or Brain settings."""
     return os.environ.get("GEMINI_API_KEY") or settings.gemini_api_key
+
+
+def resolve_groq_key(settings: BrainSettings) -> str | None:
+    """Resolve Groq API key from environment variable or Brain settings."""
+    return os.environ.get("GROQ_API_KEY") or settings.groq_api_key

@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-ptt", action="store_true", help="Disable push-to-talk hotkey")
     parser.add_argument("--no-tts", action="store_true", help="Disable Edge-TTS audio playback")
     parser.add_argument("--tts", action="store_true", help="Enable Edge-TTS in --text/--once modes")
-    parser.add_argument("--provider", choices=["ollama", "gemini", "fake"], help="Override LLM provider")
+    parser.add_argument("--provider", choices=["ollama", "gemini", "groq", "fake"], help="Override LLM provider")
     parser.add_argument("--model", help="Override active LLM model name")
     parser.add_argument("--core-url", help="Override KhaOS Core WebSocket URL")
     return parser
@@ -126,9 +126,12 @@ async def _run_async(args: argparse.Namespace, settings: BrainSettings) -> int:
         from khaos_brain.http_bridge import BrainHttpBridge
         from khaos_brain.voice_loop import run_voice
 
-        model_name = (
-            settings.ollama_model if settings.provider == "ollama" else settings.gemini_model
-        )
+        if settings.provider == "ollama":
+            model_name = settings.ollama_model
+        elif settings.provider == "groq":
+            model_name = settings.groq_model
+        else:
+            model_name = settings.gemini_model
         voice_state = VoiceStateTracker(model=model_name)
 
         stt = WhisperSTT(settings)

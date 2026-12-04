@@ -379,7 +379,7 @@
               <div class="panel-head">
                 <div>
                   <h3>Yapay Zekâ Motoru</h3>
-                  <p class="panel-sub">Bulut (Gemini) veya yerel GPU (Ollama) arasında anında geçiş yap.</p>
+                  <p class="panel-sub">Katmanlı Groq (anlık hız) + Gemini (yedek/akıllı) veya yerel Ollama seç.</p>
                 </div>
                 <span class="status-pill" id="settings-key-badge">API Anahtarı: Kontrol ediliyor</span>
               </div>
@@ -387,14 +387,30 @@
               <div class="field-group">
                 <label class="field-label">Aktif Sağlayıcı</label>
                 <div class="segmented-tabs full" id="provider-toggle">
-                  <button type="button" class="seg-tab" data-provider="gemini" onclick="selectProvider('gemini')">Google Gemini (Bulut)</button>
-                  <button type="button" class="seg-tab" data-provider="ollama" onclick="selectProvider('ollama')">Ollama (Yerel GPU)</button>
+                  <button type="button" class="seg-tab" data-provider="groq" onclick="selectProvider('groq')">Groq LPU (Katmanlı)</button>
+                  <button type="button" class="seg-tab" data-provider="gemini" onclick="selectProvider('gemini')">Google Gemini</button>
+                  <button type="button" class="seg-tab" data-provider="ollama" onclick="selectProvider('ollama')">Ollama (Yerel)</button>
                 </div>
               </div>
 
               <div class="settings-two-col">
                 <div class="field-group">
-                  <label class="field-label" for="set-gemini-model">Hızlı Gemini Modeli</label>
+                  <label class="field-label" for="set-groq-model">Groq Modeli (Katman 1 • Ücretsiz)</label>
+                  <select id="set-groq-model">
+                    <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile (Önerilen)</option>
+                    <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (En Hızlı)</option>
+                    <option value="meta-llama/llama-4-scout-17b-16e-instruct">llama-4-scout-17b (Çok Amaçlı)</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="set-groq-key">Groq API Anahtarı (opsiyonel)</label>
+                  <input type="password" id="set-groq-key" placeholder="gsk_... (eklemek/değiştirmek için)" autocomplete="off" />
+                </div>
+              </div>
+
+              <div class="settings-two-col">
+                <div class="field-group">
+                  <label class="field-label" for="set-gemini-model">Gemini Modeli (Katman 2 / Yedek)</label>
                   <select id="set-gemini-model">
                     <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Ultra Hızlı)</option>
                     <option value="gemini-3.5-flash">gemini-3.5-flash (Dengeli)</option>

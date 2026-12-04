@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from khaos_brain.config import BrainSettings, resolve_gemini_key
+from khaos_brain.config import BrainSettings, resolve_gemini_key, resolve_groq_key
 from khaos_brain.llm.base import (
     Conversation,
     LLMError,
@@ -13,6 +13,7 @@ from khaos_brain.llm.base import (
 )
 from khaos_brain.llm.fake import FakeLLMProvider
 from khaos_brain.llm.gemini import GeminiProvider
+from khaos_brain.llm.groq import GroqProvider
 from khaos_brain.llm.ollama import OllamaProvider
 
 
@@ -40,6 +41,31 @@ def create_provider(settings: BrainSettings) -> LLMProvider:
             thinking_budget=settings.gemini_thinking_budget,
             timeout_s=settings.llm_timeout_s,
         )
+    if settings.provider == "groq":
+        groq_key = resolve_groq_key(settings)
+        if not groq_key:
+            raise ValueError(
+                "Groq sağlayıcısı seçildi ancak GROQ_API_KEY ortam değişkeni "
+                "veya brain.json içinde groq_api_key tanımlı değil."
+            )
+        fallback: LLMProvider | None = None
+        gemini_key = resolve_gemini_key(settings)
+        if gemini_key:
+            fallback = GeminiProvider(
+                api_key=gemini_key,
+                model=settings.gemini_smart_model or settings.gemini_model,
+                smart_model=settings.gemini_smart_model,
+                hybrid_routing=False,
+                thinking_budget=settings.gemini_thinking_budget,
+                timeout_s=settings.llm_timeout_s,
+            )
+        return GroqProvider(
+            api_key=groq_key,
+            model=settings.groq_model,
+            fallback_provider=fallback,
+            hybrid_routing=settings.gemini_hybrid_routing,
+            timeout_s=settings.llm_timeout_s,
+        )
     if settings.provider == "fake":
         return FakeLLMProvider()
     raise ValueError(f"Unsupported LLM provider: {settings.provider}")
@@ -49,6 +75,7 @@ __all__ = [
     "Conversation",
     "FakeLLMProvider",
     "GeminiProvider",
+    "GroqProvider",
     "LLMError",
     "LLMProvider",
     "LLMResponse",

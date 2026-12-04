@@ -111,6 +111,7 @@ def read_brain_llm_config() -> tuple[str, str, str]:
     default_url = "http://127.0.0.1:11434"
     default_ollama_model = "qwen2.5:7b"
     default_gemini_model = "gemini-3.5-flash"
+    default_groq_model = "llama-3.3-70b-versatile"
     if not brain_cfg.exists():
         return default_provider, default_url, default_ollama_model
     try:
@@ -121,6 +122,8 @@ def read_brain_llm_config() -> tuple[str, str, str]:
     url = str(raw.get("ollama_url") or default_url).rstrip("/")
     if provider == "gemini":
         active_model = str(raw.get("gemini_model") or default_gemini_model)
+    elif provider == "groq":
+        active_model = str(raw.get("groq_model") or default_groq_model)
     else:
         active_model = str(raw.get("ollama_model") or default_ollama_model)
     return provider, url, active_model

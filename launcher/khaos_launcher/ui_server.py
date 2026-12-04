@@ -54,6 +54,7 @@ _ALLOWED_CORE_ACTIONS = frozenset(
 )
 _BRAIN_ALLOWED_FIELDS = (
     "provider",
+    "groq_model",
     "gemini_model",
     "gemini_smart_model",
     "gemini_hybrid_routing",
@@ -223,10 +224,12 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                 cfg_dir = get_config_dir()
                 raw = read_brain_config()
                 key_val = str(raw.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY") or "").strip()
+                groq_val = str(raw.get("groq_api_key") or os.environ.get("GROQ_API_KEY") or "").strip()
                 self._send_json(
                     200,
                     {
                         "provider": str(raw.get("provider") or "ollama"),
+                        "groq_model": str(raw.get("groq_model") or "llama-3.3-70b-versatile"),
                         "gemini_model": str(raw.get("gemini_model") or "gemini-3.5-flash-lite"),
                         "gemini_smart_model": str(raw.get("gemini_smart_model") or "gemini-3.5-flash"),
                         "gemini_hybrid_routing": bool(raw.get("gemini_hybrid_routing", True)),
@@ -241,6 +244,8 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                         "silence_ms": int(raw.get("silence_ms") or 850),
                         "gemini_key_configured": bool(key_val),
                         "gemini_key_length": len(key_val),
+                        "groq_key_configured": bool(groq_val),
+                        "groq_key_length": len(groq_val),
                         "google_credentials_present": (cfg_dir / "google_credentials.json").is_file(),
                         "google_token_present": (cfg_dir / "google_token.json").is_file(),
                     },
@@ -376,7 +381,7 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
             existing = read_brain_config()
             if "provider" in body:
                 prov = str(body.get("provider") or "").strip().lower()
-                if prov not in {"gemini", "ollama", "fake"}:
+                if prov not in {"gemini", "groq", "ollama", "fake"}:
                     self._send_json(400, {"ok": False, "error": "Geçersiz LLM sağlayıcısı"})
                     return
                 existing["provider"] = prov
@@ -395,6 +400,9 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
             new_key = body.get("gemini_api_key")
             if isinstance(new_key, str) and new_key.strip():
                 existing["gemini_api_key"] = new_key.strip()
+            new_groq_key = body.get("groq_api_key")
+            if isinstance(new_groq_key, str) and new_groq_key.strip():
+                existing["groq_api_key"] = new_groq_key.strip()
             cfg_path.parent.mkdir(parents=True, exist_ok=True)
             cfg_path.write_text(
                 json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
