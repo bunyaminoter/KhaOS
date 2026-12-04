@@ -20,6 +20,7 @@ from typing import Any
 import psutil
 
 from khaos_launcher.manager import ServiceManager
+from khaos_launcher.memory_bridge import count_memories
 from khaos_launcher.paths import (
     get_config_dir,
     get_logs_dir,
@@ -420,6 +421,7 @@ class TelemetryCollector:
             "ollama_model": active_model,
             "llm_provider": provider,
             "llm_model": active_model,
+            "memory_count": count_memories(),
             "clients": clients,
             "phone_connected": len(phone_clients) > 0,
             "phone_ip": phone_clients[0].get("ip", "") if phone_clients else "",

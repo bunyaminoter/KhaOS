@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import secrets
+import subprocess
 import sys
 import threading
 import urllib.error
@@ -18,16 +19,50 @@ from pathlib import Path
 from typing import Any
 
 from khaos_launcher.manager import ServiceManager
-from khaos_launcher.paths import get_logs_dir, read_brain_bridge_port, read_core_token
+from khaos_launcher.memory_bridge import delete_memory, query_memories, save_memory
+from khaos_launcher.paths import (
+    get_config_dir,
+    get_logs_dir,
+    get_venv_python,
+    read_brain_bridge_port,
+    read_core_token,
+)
 from khaos_launcher.startup import disable_startup, enable_startup, is_startup_enabled
 from khaos_launcher.telemetry import (
     TelemetryCollector,
     mark_errors_cleared,
     parse_log_entries,
+    read_brain_config,
     read_core_config,
 )
 
 logger = logging.getLogger(__name__)
+
+_ALLOWED_CORE_ACTIONS = frozenset(
+    {
+        "volume.set",
+        "volume.get",
+        "volume.mute",
+        "media.play_pause",
+        "media.next",
+        "media.previous",
+        "media.stop",
+        "apps.open",
+        "system.screenshot",
+    }
+)
+_BRAIN_ALLOWED_FIELDS = (
+    "provider",
+    "gemini_model",
+    "ollama_model",
+    "ollama_url",
+    "memory_enabled",
+    "wake_ack_phrase",
+    "tts_voice",
+    "language",
+    "stt_model",
+)
+_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 _MIME_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -166,6 +201,40 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                     },
                 )
                 return
+            if path == "/api/brain_settings":
+                cfg_dir = get_config_dir()
+                raw = read_brain_config()
+                key_val = str(raw.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY") or "").strip()
+                self._send_json(
+                    200,
+                    {
+                        "provider": str(raw.get("provider") or "ollama"),
+                        "gemini_model": str(raw.get("gemini_model") or "gemini-3.5-flash"),
+                        "ollama_model": str(raw.get("ollama_model") or "qwen2.5:7b"),
+                        "ollama_url": str(raw.get("ollama_url") or "http://127.0.0.1:11434"),
+                        "memory_enabled": bool(raw.get("memory_enabled", True)),
+                        "wake_ack_phrase": str(raw.get("wake_ack_phrase") or "Efendim?"),
+                        "tts_voice": str(raw.get("tts_voice") or "tr-TR-EmelNeural"),
+                        "language": str(raw.get("language") or "tr"),
+                        "stt_model": str(raw.get("stt_model") or "large-v3-turbo"),
+                        "gemini_key_configured": bool(key_val),
+                        "gemini_key_length": len(key_val),
+                        "google_credentials_present": (cfg_dir / "google_credentials.json").is_file(),
+                        "google_token_present": (cfg_dir / "google_token.json").is_file(),
+                    },
+                )
+                return
+            if path == "/api/memory":
+                qs = urllib.parse.parse_qs(parsed.query)
+                q_str = (qs.get("q") or [""])[0]
+                kind_str = (qs.get("kind") or [""])[0]
+                try:
+                    limit_val = int((qs.get("limit") or ["40"])[0])
+                except ValueError:
+                    limit_val = 40
+                data = query_memories(query=q_str, kind=kind_str, limit=limit_val)
+                self._send_json(200, data)
+                return
             self._send_json(404, {"ok": False, "error": "Unknown API endpoint"})
             return
 
@@ -275,6 +344,127 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                 timeout_s=6.0,
             )
             self._send_json(code, res)
+            return
+
+        if self.path == "/api/brain_settings":
+            cfg_path = get_config_dir() / "brain.json"
+            existing = read_brain_config()
+            if "provider" in body:
+                prov = str(body.get("provider") or "").strip().lower()
+                if prov not in {"gemini", "ollama", "fake"}:
+                    self._send_json(400, {"ok": False, "error": "Geçersiz LLM sağlayıcısı"})
+                    return
+                existing["provider"] = prov
+            for field in _BRAIN_ALLOWED_FIELDS:
+                if field == "provider" or field not in body:
+                    continue
+                if field == "memory_enabled":
+                    existing[field] = bool(body[field])
+                else:
+                    existing[field] = str(body[field]).strip()
+            new_key = body.get("gemini_api_key")
+            if isinstance(new_key, str) and new_key.strip():
+                existing["gemini_api_key"] = new_key.strip()
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            cfg_path.write_text(
+                json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            restarted = False
+            if body.get("restart"):
+                threading.Thread(target=self._ui.manager.restart_all, daemon=True).start()
+                restarted = True
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "restarted": restarted,
+                    "provider": existing.get("provider", "ollama"),
+                    "gemini_model": existing.get("gemini_model", "gemini-3.5-flash"),
+                },
+            )
+            return
+
+        if self.path == "/api/memory/save":
+            try:
+                item = save_memory(
+                    content=str(body.get("content") or ""),
+                    kind=str(body.get("kind") or "note"),
+                    title=str(body.get("title") or ""),
+                    tags=str(body.get("tags") or ""),
+                )
+            except ValueError as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(200, {"ok": True, "item": item})
+            return
+
+        if self.path == "/api/memory/delete":
+            try:
+                mem_id = int(body.get("id"))
+            except (TypeError, ValueError):
+                self._send_json(400, {"ok": False, "error": "Geçersiz hafıza ID"})
+                return
+            deleted = delete_memory(mem_id)
+            self._send_json(200, {"ok": True, "deleted": deleted})
+            return
+
+        if self.path == "/api/action/core":
+            action_name = str(body.get("action") or "").strip()
+            if action_name not in _ALLOWED_CORE_ACTIONS:
+                self._send_json(400, {"ok": False, "error": f"İzin verilmeyen işlem: {action_name}"})
+                return
+            params = body.get("params")
+            if not isinstance(params, dict):
+                params = {}
+            core_cfg = read_core_config()
+            ws_port = int(core_cfg.get("ws_port") or 8765)
+            token = read_core_token() or ""
+            code, res = _http_post_json(
+                f"http://127.0.0.1:{ws_port}/actions/{action_name}",
+                params,
+                headers={"X-KhaOS-Token": token},
+                timeout_s=8.0,
+            )
+            self._send_json(code, res)
+            return
+
+        if self.path == "/api/action/connect_google":
+            cfg_dir = get_config_dir()
+            creds_path = cfg_dir / "google_credentials.json"
+            if not creds_path.is_file():
+                self._send_json(
+                    400,
+                    {
+                        "ok": False,
+                        "error": (
+                            f"google_credentials.json bulunamadı. Lütfen OAuth masaüstü istemci JSON "
+                            f"dosyasını '{creds_path}' konumuna kopyalayın."
+                        ),
+                    },
+                )
+                return
+            try:
+                brain_py = get_venv_python(
+                    self._ui.manager.repo_root,
+                    "brain",
+                    prefer_windowless=False,
+                )
+                subprocess.Popen(
+                    [str(brain_py), "-m", "khaos_brain", "--connect-google"],
+                    cwd=str(self._ui.manager.repo_root / "brain"),
+                    creationflags=_CREATE_NO_WINDOW,
+                )
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "message": "Tarayıcıda Google OAuth yetkilendirme ekranı açılıyor...",
+                },
+            )
             return
 
         self._send_json(404, {"ok": False, "error": "Unknown API action"})

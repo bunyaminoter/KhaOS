@@ -349,3 +349,112 @@ def test_single_instance_lock_blocks_second_acquire() -> None:
         assert lock3.acquire() is True
     finally:
         lock3.release()
+
+
+def test_local_ui_server_brain_settings_memory_and_core_allowlist(tmp_path: Path, monkeypatch) -> None:
+    import json
+    import urllib.error
+    import urllib.request
+
+    from khaos_launcher.ui_server import LocalUIServer
+
+    repo = _make_fake_repo(tmp_path / "repo")
+    cfg_dir = tmp_path / "cfg"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    secret_key = "fake-test-gemini-secret-value-999"
+    (cfg_dir / "brain.json").write_text(
+        json.dumps(
+            {
+                "provider": "gemini",
+                "gemini_model": "gemini-3.5-flash",
+                "gemini_api_key": secret_key,
+                "memory_enabled": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("KHAOS_CONFIG_DIR", str(cfg_dir))
+
+    mgr = ServiceManager(
+        repo,
+        http_ok_fn=lambda url: False,
+        unload_fn=lambda url, model: True,
+        brain_startup_check_s=0.0,
+    )
+    srv = LocalUIServer(mgr, repo / "KhaOS.exe")
+    srv.start()
+    try:
+        headers = {"X-UI-Token": srv.ui_token, "Content-Type": "application/json"}
+
+        # 1) GET /api/brain_settings must never expose gemini_api_key
+        req_get = urllib.request.Request(f"{srv.index_url}api/brain_settings", headers=headers)
+        with urllib.request.urlopen(req_get, timeout=3.0) as resp:
+            raw_text = resp.read().decode("utf-8")
+            assert secret_key not in raw_text
+            data = json.loads(raw_text)
+            assert data["provider"] == "gemini"
+            assert data["gemini_key_configured"] is True
+            assert data["gemini_key_length"] == len(secret_key)
+            assert "gemini_api_key" not in data
+
+        # 2) POST /api/brain_settings updates settings while preserving existing gemini_api_key
+        req_post = urllib.request.Request(
+            f"{srv.index_url}api/brain_settings",
+            data=json.dumps({"provider": "gemini", "gemini_model": "gemini-3.5-flash-lite", "memory_enabled": False}).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_post, timeout=3.0) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+            assert res["ok"] is True
+        saved_brain = json.loads((cfg_dir / "brain.json").read_text(encoding="utf-8"))
+        assert saved_brain["gemini_model"] == "gemini-3.5-flash-lite"
+        assert saved_brain["memory_enabled"] is False
+        assert saved_brain["gemini_api_key"] == secret_key
+
+        # 3) Memory save, FTS search (Turkish), and delete
+        req_save_mem = urllib.request.Request(
+            f"{srv.index_url}api/memory/save",
+            data=json.dumps({"kind": "note", "title": "Toplantı", "content": "Yarın saat 10'da güneş toplantısı var"}).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_save_mem, timeout=3.0) as resp:
+            mem_res = json.loads(resp.read().decode("utf-8"))
+            assert mem_res["ok"] is True
+            mem_id = mem_res["item"]["id"]
+
+        req_search_mem = urllib.request.Request(
+            f"{srv.index_url}api/memory?q=gunes&kind=note",
+            headers=headers,
+        )
+        with urllib.request.urlopen(req_search_mem, timeout=3.0) as resp:
+            list_res = json.loads(resp.read().decode("utf-8"))
+            assert list_res["total"] == 1
+            assert len(list_res["items"]) == 1
+            assert list_res["items"][0]["id"] == mem_id
+
+        req_del_mem = urllib.request.Request(
+            f"{srv.index_url}api/memory/delete",
+            data=json.dumps({"id": mem_id}).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_del_mem, timeout=3.0) as resp:
+            del_res = json.loads(resp.read().decode("utf-8"))
+            assert del_res["deleted"] is True
+
+        # 4) Core allowlist rejects dangerous actions like system.shutdown
+        req_bad_core = urllib.request.Request(
+            f"{srv.index_url}api/action/core",
+            data=json.dumps({"action": "system.shutdown", "params": {"delay_s": 0}}).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(req_bad_core, timeout=3.0)
+            raise AssertionError("Expected 400 HTTPError")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+    finally:
+        srv.stop()

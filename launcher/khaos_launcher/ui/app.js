@@ -21,17 +21,28 @@ const appState = {
   diskDisplay: 0,
   tokenRevealed: false,
   fullToken: '',
+  memoryKindFilter: '',
+  selectedProvider: 'gemini',
+  volumeMuted: false,
+  lastVolumeSynced: false,
 };
 
 const PHASE_LABELS = {
   idle: { badge: 'DİNLEMEDE', color: '#06B6D4', core: 'KHAOS' },
-  wake: { badge: '⚡ EFENDİM?', color: '#8B5CF6', core: 'EFENDİM?' },
-  listening: { badge: '🎤 DİNLİYOR', color: '#22D3EE', core: 'DİNLİYOR' },
-  thinking: { badge: '🧠 İŞLENİYOR', color: '#F59E0B', core: 'DÜŞÜNÜYOR' },
-  speaking: { badge: '🔊 KONUŞUYOR', color: '#10B981', core: 'YANITLIYOR' },
-  confirming: { badge: '⚠ ONAY BEKLENİYOR', color: '#F59E0B', core: 'ONAY?' },
-  error: { badge: '✖ HATA', color: '#EF4444', core: 'HATA' },
-  stopped: { badge: '🎮 OYUN MODU', color: '#6B7280', core: 'KAPALI' },
+  wake: { badge: 'EFENDİM?', color: '#8B5CF6', core: 'EFENDİM?' },
+  listening: { badge: 'DİNLİYOR', color: '#22D3EE', core: 'DİNLİYOR' },
+  thinking: { badge: 'İŞLENİYOR', color: '#F59E0B', core: 'DÜŞÜNÜYOR' },
+  speaking: { badge: 'KONUŞUYOR', color: '#10B981', core: 'YANITLIYOR' },
+  confirming: { badge: 'ONAY BEKLENİYOR', color: '#F59E0B', core: 'ONAY?' },
+  error: { badge: 'HATA', color: '#F43F5E', core: 'HATA' },
+  stopped: { badge: 'OYUN MODU', color: '#667085', core: 'KAPALI' },
+};
+
+const KIND_LABELS = {
+  note: 'Not',
+  task: 'Görev',
+  fact: 'Bilgi',
+  episode: 'Konuşma',
 };
 
 async function apiGet(path) {
@@ -72,6 +83,8 @@ function switchTab(tab) {
   });
   if (tab === 'logs') refreshLogs();
   if (tab === 'devices') refreshConfigAndDevices();
+  if (tab === 'memory') refreshMemory();
+  if (tab === 'settings') refreshBrainSettings();
 }
 
 function formatTime(epochSec) {
@@ -112,7 +125,7 @@ function renderVoiceState() {
     for (const ev of tail) {
       const div = document.createElement('div');
       div.className = `turn-line ${ev.kind || 'muted'}`;
-      const prefix = ev.kind === 'user' ? '🎤 Sen: ' : ev.kind === 'bot' ? '🤖 KhaOS: ' : ev.kind === 'wake' ? '⚡ ' : '';
+      const prefix = ev.kind === 'user' ? 'Sen: ' : ev.kind === 'bot' ? 'KhaOS: ' : ev.kind === 'wake' ? 'Wake: ' : '';
       div.textContent = `${prefix}${ev.text}`;
       dashTurns.appendChild(div);
     }
@@ -130,7 +143,7 @@ function renderVoiceState() {
       ts.className = 'feed-ts';
       ts.textContent = `[${formatTime(ev.ts)}]`;
       div.appendChild(ts);
-      const prefix = ev.kind === 'user' ? '🎤 Sen: ' : ev.kind === 'bot' ? '🤖 KhaOS: ' : ev.kind === 'wake' ? '⚡ ' : '';
+      const prefix = ev.kind === 'user' ? 'Sen: ' : ev.kind === 'bot' ? 'KhaOS: ' : ev.kind === 'wake' ? 'Wake: ' : '';
       div.appendChild(document.createTextNode(`${prefix}${ev.text}`));
       feed.appendChild(div);
     }
@@ -160,6 +173,13 @@ function renderSnapshot(snap) {
   document.getElementById('btn-mode-active').classList.toggle('active-amber', snap.service_state === 'running');
   document.getElementById('btn-mode-game').classList.toggle('active-cyan', snap.service_state === 'stopped');
 
+  const provider = (svc.llm_provider || 'ollama').toLowerCase();
+  const modelName = svc.llm_model || svc.ollama_model || 'gemini-3.5-flash';
+  const llmChip = document.getElementById('header-llm-chip');
+  llmChip.className = `llm-chip ${provider === 'ollama' ? 'ollama' : ''}`;
+  document.getElementById('header-llm-text').textContent =
+    provider === 'gemini' ? `Gemini • ${modelName}` : `Ollama • ${modelName}`;
+
   const gpuTitle = gpu.available ? gpu.name : 'Dahili Grafik';
   document.getElementById('hw-subtitle').textContent = `${hw.cpu_name || 'CPU'}  •  ${gpuTitle}`;
   document.getElementById('rail-ip-text').textContent = `LAN: ${net.lan_ip || '--'}`;
@@ -172,7 +192,7 @@ function renderSnapshot(snap) {
     ? `${gpu.vram_used_mb} / ${gpu.vram_total_mb} MB`
     : '--';
   document.getElementById('battery-mini-val').textContent =
-    hw.battery_percent != null ? `${hw.battery_percent}%${hw.battery_plugged ? ' ⚡' : ''}` : 'AC';
+    hw.battery_percent != null ? `${hw.battery_percent}%${hw.battery_plugged ? ' Şarjda' : ''}` : 'AC';
 
   // Linear Hardware Bars
   document.getElementById('bar-cpu-label').textContent = `${hw.cpu_percent ?? 0}% • ${hw.cpu_freq_mhz ?? 0} MHz`;
@@ -186,7 +206,7 @@ function renderSnapshot(snap) {
   document.getElementById('bar-ram-label').textContent = `${hw.ram_percent ?? 0}% • ${hw.ram_used_gb ?? 0} / ${hw.ram_total_gb ?? 0} GB`;
   document.getElementById('bar-ram-fill').style.width = `${Math.min(100, hw.ram_percent || 0)}%`;
 
-  // 4 Connection Cards
+  // 4 Service Cards
   const coreBadge = document.getElementById('badge-core');
   coreBadge.textContent = svc.core_online ? 'AKTİF' : 'KAPALI';
   coreBadge.className = `conn-badge ${svc.core_online ? 'online' : ''}`;
@@ -197,7 +217,8 @@ function renderSnapshot(snap) {
   brainBadge.textContent = svc.brain_online ? 'AKTİF' : 'KAPALI';
   brainBadge.className = `conn-badge ${svc.brain_online ? 'online' : ''}`;
   document.getElementById('brain-primary').textContent = `HTTP :${net.brain_port}`;
-  document.getElementById('brain-meta').textContent = `STT: ${snap.voice?.stt_device || '--'} • Core: ${svc.brain_connected ? 'Bağlı' : 'Bekliyor'}`;
+  document.getElementById('brain-meta').textContent =
+    `STT: ${snap.voice?.stt_device || '--'} • ${svc.memory_count || 0} hafıza`;
 
   const phoneBadge = document.getElementById('badge-phone');
   phoneBadge.textContent = svc.phone_connected ? 'BAĞLI' : 'BAĞLI DEĞİL';
@@ -207,30 +228,50 @@ function renderSnapshot(snap) {
     : `PC IP: ${net.lan_ip || '--'}`;
   document.getElementById('phone-meta').textContent = svc.phone_connected
     ? 'KhaOS Pulse (Android) aktif'
-    : 'Telefon bağlandığında burada görünür';
+    : 'Telefon bağlandığında görünür';
 
-  const ollamaBadge = document.getElementById('badge-ollama');
-  ollamaBadge.textContent = svc.ollama_online ? (svc.ollama_vram_loaded ? 'VRAM YÜKLÜ' : 'HAZIR') : 'KAPALI';
-  ollamaBadge.className = `conn-badge ${svc.ollama_online ? (svc.ollama_vram_loaded ? 'online' : 'warn') : ''}`;
-  document.getElementById('ollama-primary').textContent = svc.ollama_model || 'qwen2.5:7b';
-  document.getElementById('ollama-meta').textContent = svc.ollama_vram_loaded
-    ? 'GPU belleğinde aktif'
-    : 'İstek gelince veya Oyun Modunda boş';
+  const llmBadge = document.getElementById('badge-llm');
+  const llmTitle = document.getElementById('llm-card-title');
+  const llmPrimary = document.getElementById('llm-primary');
+  const llmMeta = document.getElementById('llm-meta');
+  if (provider === 'gemini') {
+    llmTitle.textContent = 'Google Gemini Cloud';
+    llmBadge.textContent = svc.brain_online ? 'BULUT AKTİF' : 'HAZIR';
+    llmBadge.className = `conn-badge ${svc.brain_online ? 'online' : 'warn'}`;
+    llmPrimary.textContent = modelName;
+    llmMeta.textContent = 'GPU VRAM kullanmıyor (API)';
+  } else {
+    llmTitle.textContent = 'Ollama Yerel LLM';
+    llmBadge.textContent = svc.ollama_online ? (svc.ollama_vram_loaded ? 'VRAM YÜKLÜ' : 'HAZIR') : 'KAPALI';
+    llmBadge.className = `conn-badge ${svc.ollama_online ? (svc.ollama_vram_loaded ? 'online' : 'warn') : ''}`;
+    llmPrimary.textContent = modelName;
+    llmMeta.textContent = svc.ollama_vram_loaded
+      ? 'GPU belleğinde aktif'
+      : 'İstek gelince veya Oyun Modunda boş';
+  }
 
-  // Error badge
+  // Nav badges
+  const memCount = svc.memory_count || 0;
+  const memBadge = document.getElementById('nav-memory-badge');
+  memBadge.textContent = String(memCount);
+  memBadge.classList.toggle('hidden', memCount === 0);
+
   const errCount = snap.log_error_count || 0;
   const errBadge = document.getElementById('nav-error-badge');
   errBadge.textContent = String(errCount);
   errBadge.classList.toggle('hidden', errCount === 0);
+
+  if (svc.core_online && !appState.lastVolumeSynced) {
+    appState.lastVolumeSynced = true;
+    syncCurrentVolume();
+  }
 }
 
 async function pollSnapshot() {
   try {
     const snap = await apiGet('/api/snapshot');
     renderSnapshot(snap);
-  } catch (err) {
-    // Silent retry on transient shutdown
-  }
+  } catch (_) {}
 }
 
 async function pollVoiceFast() {
@@ -242,6 +283,66 @@ async function pollVoiceFast() {
     }
     renderVoiceState();
   } catch (_) {}
+}
+
+async function syncCurrentVolume() {
+  try {
+    const { status, data } = await apiPost('/api/action/core', { action: 'volume.get', params: {} });
+    const level = data?.result?.level;
+    if (status === 200 && typeof level === 'number') {
+      document.getElementById('deck-volume-slider').value = String(level);
+      document.getElementById('deck-volume-val').textContent = `${level}%`;
+      appState.volumeMuted = Boolean(data?.result?.muted);
+    }
+  } catch (_) {}
+}
+
+function previewVolume(val) {
+  document.getElementById('deck-volume-val').textContent = `${val}%`;
+}
+
+async function applyVolumeSlider(val) {
+  const level = Math.max(0, Math.min(100, parseInt(val, 10) || 0));
+  await runCoreAction('volume.set', { level }, `Ses seviyesi %${level} ayarlandı`);
+}
+
+async function toggleMuteAudio() {
+  await runCoreAction('volume.mute', {}, 'Ses susturma değiştirildi');
+}
+
+async function runCoreAction(action, params = {}, toastMsg = '') {
+  const { status, data } = await apiPost('/api/action/core', { action, params });
+  if (status >= 400 || data?.ok === false) {
+    showToast(data?.error?.message || data?.error || 'Core sunucu şu an kapalı');
+    return;
+  }
+  if (toastMsg) {
+    showToast(toastMsg);
+  } else {
+    const labels = {
+      'media.play_pause': 'Oynat / Duraklat gönderildi',
+      'media.next': 'Sonraki parçaya geçildi',
+      'media.previous': 'Önceki parçaya dönüldü',
+      'media.stop': 'Medya durduruldu',
+      'system.screenshot': 'Ekran görüntüsü alındı',
+      'apps.open': `${params.name || 'Uygulama'} açılıyor`,
+    };
+    showToast(labels[action] || 'İşlem tamamlandı');
+  }
+}
+
+async function triggerVisionAnalyze() {
+  showToast('Ekran yakalanıp analiz ediliyor...');
+  await submitTextCommand('Şu an ekranımda ne olduğunu analiz et ve kısaca anlat');
+}
+
+function handleVisionSubmit(event) {
+  event.preventDefault();
+  const input = document.getElementById('vision-question-input');
+  const q = input.value.trim() || 'Şu an ekranımda ne görüyorsun, kısaca açıkla';
+  input.value = '';
+  submitTextCommand(`Ekrana bak: ${q}`);
+  return false;
 }
 
 async function sendServiceAction(action) {
@@ -264,6 +365,7 @@ async function submitTextCommand(text) {
     showToast(data.error || 'Brain kapalı veya erişilemiyor.');
   }
   await pollVoiceFast();
+  if (appState.activeTab === 'memory') refreshMemory();
 }
 
 function handleAskSubmit(event, inputId) {
@@ -276,6 +378,198 @@ function handleAskSubmit(event, inputId) {
   return false;
 }
 
+/* ============================================================================
+   Memory & Notes Tab
+   ============================================================================ */
+
+let _memSearchTimer = null;
+function debouncedRefreshMemory() {
+  clearTimeout(_memSearchTimer);
+  _memSearchTimer = setTimeout(refreshMemory, 220);
+}
+
+function setMemoryKindFilter(kind) {
+  appState.memoryKindFilter = kind;
+  document.querySelectorAll('#memory-kind-tabs .seg-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.kind === kind);
+  });
+  refreshMemory();
+}
+
+async function refreshMemory() {
+  const q = document.getElementById('memory-search-input').value.trim();
+  const kind = appState.memoryKindFilter;
+  const data = await apiGet(`/api/memory?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}&limit=60`);
+  const list = document.getElementById('memory-list');
+  list.innerHTML = '';
+
+  const items = data.items || [];
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'mem-card';
+    empty.textContent = q ? 'Aramayla eşleşen hafıza kaydı bulunamadı.' : 'Henüz kayıtlı not, görev veya konuşma yok.';
+    list.appendChild(empty);
+    return;
+  }
+
+  for (const item of items) {
+    const card = document.createElement('div');
+    card.className = 'mem-card';
+
+    const body = document.createElement('div');
+    body.className = 'mem-card-body';
+
+    const meta = document.createElement('div');
+    meta.className = 'mem-meta';
+
+    const badge = document.createElement('span');
+    badge.className = `mem-badge ${item.kind || 'note'}`;
+    badge.textContent = KIND_LABELS[item.kind] || item.kind;
+    meta.appendChild(badge);
+
+    if (item.title) {
+      const title = document.createElement('span');
+      title.className = 'mem-title';
+      title.textContent = item.title;
+      meta.appendChild(title);
+    }
+
+    const dt = document.createElement('span');
+    dt.className = 'mem-date';
+    dt.textContent = (item.created_at || '').replace('T', ' ');
+    meta.appendChild(dt);
+
+    const content = document.createElement('div');
+    content.className = 'mem-content';
+    content.textContent = item.content || '';
+
+    body.append(meta, content);
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn-del-mem';
+    delBtn.textContent = 'Sil';
+    delBtn.onclick = () => deleteMemoryItem(item.id);
+
+    card.append(body, delBtn);
+    list.appendChild(card);
+  }
+}
+
+async function handleAddMemory(event) {
+  event.preventDefault();
+  const kind = document.getElementById('mem-add-kind').value;
+  const titleEl = document.getElementById('mem-add-title');
+  const contentEl = document.getElementById('mem-add-content');
+  const content = contentEl.value.trim();
+  if (!content) return false;
+  const { status, data } = await apiPost('/api/memory/save', {
+    kind,
+    title: titleEl.value.trim(),
+    content,
+  });
+  if (status === 200 && data.ok) {
+    titleEl.value = '';
+    contentEl.value = '';
+    showToast('Hafızaya kaydedildi');
+    refreshMemory();
+    pollSnapshot();
+  } else {
+    showToast(data.error || 'Hafıza kaydedilemedi');
+  }
+  return false;
+}
+
+async function deleteMemoryItem(id) {
+  const { status } = await apiPost('/api/memory/delete', { id });
+  if (status === 200) {
+    showToast('Kayıt silindi');
+    refreshMemory();
+    pollSnapshot();
+  }
+}
+
+/* ============================================================================
+   AI, Voice & Integrations Settings Tab
+   ============================================================================ */
+
+function selectProvider(prov) {
+  appState.selectedProvider = prov;
+  document.querySelectorAll('#provider-toggle .seg-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.provider === prov);
+  });
+}
+
+async function refreshBrainSettings() {
+  const s = await apiGet('/api/brain_settings');
+  selectProvider(s.provider === 'ollama' ? 'ollama' : 'gemini');
+
+  document.getElementById('set-gemini-model').value = s.gemini_model || 'gemini-3.5-flash';
+  document.getElementById('set-ollama-model').value = s.ollama_model || 'qwen2.5:7b';
+  document.getElementById('set-ollama-url').value = s.ollama_url || 'http://127.0.0.1:11434';
+  document.getElementById('set-wake-ack').value = s.wake_ack_phrase || 'Efendim?';
+  document.getElementById('set-tts-voice').value = s.tts_voice || 'tr-TR-EmelNeural';
+  document.getElementById('set-language').value = s.language || 'tr';
+  document.getElementById('set-stt-model').value = s.stt_model || 'large-v3-turbo';
+  document.getElementById('set-memory-enabled').checked = Boolean(s.memory_enabled);
+
+  const keyBadge = document.getElementById('settings-key-badge');
+  keyBadge.textContent = s.gemini_key_configured ? 'API Anahtarı: Kayıtlı' : 'API Anahtarı: Eksik';
+  keyBadge.className = `status-pill ${s.gemini_key_configured ? 'ok' : 'warn'}`;
+
+  const credsBadge = document.getElementById('google-creds-badge');
+  credsBadge.textContent = s.google_credentials_present ? 'Credentials: Hazır' : 'Credentials: Yok';
+  credsBadge.className = `status-pill ${s.google_credentials_present ? 'ok' : 'warn'}`;
+
+  const tokenBadge = document.getElementById('google-token-badge');
+  tokenBadge.textContent = s.google_token_present ? 'Oturum: Bağlı' : 'Oturum: Bağlı Değil';
+  tokenBadge.className = `status-pill ${s.google_token_present ? 'ok' : ''}`;
+}
+
+async function saveBrainSettings(restartAfter) {
+  const newKey = document.getElementById('set-gemini-key').value.trim();
+  const payload = {
+    provider: appState.selectedProvider,
+    gemini_model: document.getElementById('set-gemini-model').value,
+    ollama_model: document.getElementById('set-ollama-model').value.trim() || 'qwen2.5:7b',
+    ollama_url: document.getElementById('set-ollama-url').value.trim() || 'http://127.0.0.1:11434',
+    wake_ack_phrase: document.getElementById('set-wake-ack').value.trim() || 'Efendim?',
+    tts_voice: document.getElementById('set-tts-voice').value,
+    language: document.getElementById('set-language').value,
+    stt_model: document.getElementById('set-stt-model').value,
+    memory_enabled: document.getElementById('set-memory-enabled').checked,
+    restart: Boolean(restartAfter),
+  };
+  if (newKey) {
+    payload.gemini_api_key = newKey;
+  }
+
+  const { status, data } = await apiPost('/api/brain_settings', payload);
+  if (status === 200 && data.ok) {
+    document.getElementById('set-gemini-key').value = '';
+    showToast(
+      restartAfter
+        ? 'Ayarlar kaydedildi, servisler yeniden başlatılıyor...'
+        : 'Ayarlar brain.json dosyasına kaydedildi'
+    );
+    refreshBrainSettings();
+    setTimeout(pollSnapshot, 900);
+  } else {
+    showToast(data.error || 'Ayarlar kaydedilemedi');
+  }
+}
+
+async function connectGoogleWorkspace() {
+  const { status, data } = await apiPost('/api/action/connect_google');
+  showToast(data.message || data.error || 'Google bağlantı işlemi başlatıldı');
+  if (status === 200) {
+    setTimeout(refreshBrainSettings, 4000);
+  }
+}
+
+/* ============================================================================
+   Logs & Devices Tabs
+   ============================================================================ */
+
 async function refreshLogs() {
   const source = document.getElementById('log-source-filter').value;
   const level = document.getElementById('log-level-filter').value;
@@ -286,7 +580,7 @@ async function refreshLogs() {
   errList.innerHTML = '';
   const errors = (data.errors || []).slice(-25).reverse();
   if (errors.length === 0) {
-    errList.innerHTML = '<div style="color:#9ca3af">Kayıtlı hata yok.</div>';
+    errList.innerHTML = '<div style="color:#98a2b3">Kayıtlı hata yok.</div>';
   } else {
     for (const err of errors) {
       const div = document.createElement('div');
@@ -338,7 +632,11 @@ async function refreshConfigAndDevices() {
     for (const c of clients) {
       const row = document.createElement('div');
       row.className = 'client-row';
-      row.innerHTML = `<strong>${c.client}</strong><span>${c.ip || '127.0.0.1'} • v${c.version || '?'}</span>`;
+      const strong = document.createElement('strong');
+      strong.textContent = c.client;
+      const meta = document.createElement('span');
+      meta.textContent = `${c.ip || '127.0.0.1'} • v${c.version || '?'}`;
+      row.append(strong, meta);
       clientsBox.appendChild(row);
     }
   }
@@ -367,10 +665,13 @@ async function refreshConfigAndDevices() {
   const aliasesWrap = document.getElementById('aliases-wrap');
   aliasesWrap.innerHTML = '';
   for (const name of aliases) {
-    const pill = document.createElement('span');
-    pill.className = 'alias-pill';
-    pill.textContent = name;
-    aliasesWrap.appendChild(pill);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'alias-pill';
+    btn.textContent = name;
+    btn.title = `${name} uygulamasını başlat`;
+    btn.onclick = () => runCoreAction('apps.open', { name });
+    aliasesWrap.appendChild(btn);
   }
 }
 
@@ -440,7 +741,7 @@ function drawBackgroundContours() {
   const cy = window.innerHeight * 0.44;
   for (let i = 0; i < 42; i++) {
     ctx.beginPath();
-    ctx.strokeStyle = `rgba(255, 255, 255, ${i % 5 === 0 ? 0.045 : 0.02})`;
+    ctx.strokeStyle = `rgba(255, 255, 255, ${i % 5 === 0 ? 0.04 : 0.018})`;
     const rx = 180 + i * 26;
     const ry = 120 + i * 19;
     ctx.ellipse(cx + Math.sin(i * 0.4) * 14, cy + Math.cos(i * 0.3) * 10, rx, ry, -0.25, 0, Math.PI * 2);
@@ -477,25 +778,25 @@ function drawHudFrame(nowMs) {
     const leftX = 210;
     const rightX = 730;
     const centerX = W / 2;
-    const cy = H / 2 + 4;
+    const cy = H / 2 + 2;
 
-    // 1) Left CPU Sweep Gauge (Cyan -> Blue -> Violet -> Pink like screenshot)
-    const cpuR = 114;
+    // 1) Left CPU Sweep Gauge
+    const cpuR = 96;
     const startA = Math.PI * 0.72;
     const endA = Math.PI * 1.48;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(leftX, cy, cpuR, startA, endA);
     ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 9;
     ctx.stroke();
 
     for (let i = 0; i <= 24; i++) {
       const frac = i / 24;
       const a = startA + frac * (endA - startA);
       ctx.beginPath();
-      ctx.moveTo(leftX + Math.cos(a) * (cpuR - 18), cy + Math.sin(a) * (cpuR - 18));
-      ctx.lineTo(leftX + Math.cos(a) * (cpuR - 10), cy + Math.sin(a) * (cpuR - 10));
+      ctx.moveTo(leftX + Math.cos(a) * (cpuR - 16), cy + Math.sin(a) * (cpuR - 16));
+      ctx.lineTo(leftX + Math.cos(a) * (cpuR - 9), cy + Math.sin(a) * (cpuR - 9));
       ctx.strokeStyle = i % 4 === 0 ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.16)';
       ctx.lineWidth = i % 4 === 0 ? 1.8 : 1;
       ctx.stroke();
@@ -504,34 +805,33 @@ function drawHudFrame(nowMs) {
     const cpuFrac = Math.max(0.03, Math.min(1, appState.cpuDisplay / 100));
     const grad = ctx.createLinearGradient(leftX - cpuR, cy + cpuR, leftX, cy - cpuR);
     grad.addColorStop(0, '#06B6D4');
-    grad.addColorStop(0.45, '#3B82F6');
-    grad.addColorStop(0.75, '#8B5CF6');
+    grad.addColorStop(0.5, '#6366F1');
     grad.addColorStop(1, '#EC4899');
     ctx.beginPath();
     ctx.arc(leftX, cy, cpuR, startA, startA + cpuFrac * (endA - startA));
     ctx.strokeStyle = grad;
-    ctx.lineWidth = 11;
+    ctx.lineWidth = 10;
     ctx.stroke();
 
-    ctx.fillStyle = '#9CA3AF';
-    ctx.font = '600 11px Segoe UI';
+    ctx.fillStyle = '#98A2B3';
+    ctx.font = '600 10px Segoe UI';
     ctx.textAlign = 'center';
-    ctx.fillText('İŞLEMCİ HIZI', leftX - 18, cy - 42);
-    ctx.fillStyle = '#F9FAFB';
-    ctx.font = '700 28px Segoe UI';
-    ctx.fillText(`${hw.cpu_freq_mhz || 0}`, leftX - 18, cy - 10);
-    ctx.fillStyle = '#6B7280';
+    ctx.fillText('İŞLEMCİ HIZI', leftX - 16, cy - 36);
+    ctx.fillStyle = '#F4F6FB';
+    ctx.font = '700 25px Segoe UI';
+    ctx.fillText(`${hw.cpu_freq_mhz || 0}`, leftX - 16, cy - 6);
+    ctx.fillStyle = '#667085';
     ctx.font = '600 11px Segoe UI';
-    ctx.fillText(`MHz  •  ${Math.round(appState.cpuDisplay)}%`, leftX - 18, cy + 12);
+    ctx.fillText(`MHz  •  ${Math.round(appState.cpuDisplay)}%`, leftX - 16, cy + 14);
 
-    // 2) Right Storage & RAM Amber Curved Arc (inspired by screenshot right arc)
-    const rightR = 114;
+    // 2) Right Storage & RAM Amber Curved Arc
+    const rightR = 96;
     const rStart = -Math.PI * 0.45;
     const rEnd = Math.PI * 0.45;
     ctx.beginPath();
     ctx.arc(rightX, cy, rightR, rStart, rEnd);
     ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = 9;
+    ctx.lineWidth = 8;
     ctx.stroke();
 
     const ramFrac = Math.max(0.03, Math.min(1, appState.ramDisplay / 100));
@@ -542,95 +842,90 @@ function drawHudFrame(nowMs) {
     ctx.beginPath();
     ctx.arc(rightX, cy, rightR, rStart, rStart + ramFrac * (rEnd - rStart));
     ctx.strokeStyle = amberGrad;
-    ctx.lineWidth = 9;
+    ctx.lineWidth = 8;
     ctx.stroke();
 
-    ctx.fillStyle = '#9CA3AF';
-    ctx.font = '600 11px Segoe UI';
-    ctx.fillText(`DEPOLAMA ${hw.disk_total_gb || 0} GB`, rightX + 8, cy - 46);
-    ctx.fillStyle = '#F9FAFB';
-    ctx.font = '700 22px Segoe UI';
-    ctx.fillText(`${Math.round(appState.diskDisplay)}%`, rightX + 8, cy - 22);
+    ctx.fillStyle = '#98A2B3';
+    ctx.font = '600 10px Segoe UI';
+    ctx.fillText(`DEPOLAMA ${hw.disk_total_gb || 0} GB`, rightX + 8, cy - 40);
+    ctx.fillStyle = '#F4F6FB';
+    ctx.font = '700 20px Segoe UI';
+    ctx.fillText(`${Math.round(appState.diskDisplay)}%`, rightX + 8, cy - 18);
 
-    ctx.fillStyle = '#9CA3AF';
-    ctx.font = '600 11px Segoe UI';
-    ctx.fillText(`HAFIZA (${hw.ram_total_gb || 0} GB)`, rightX + 8, cy + 20);
+    ctx.fillStyle = '#98A2B3';
+    ctx.font = '600 10px Segoe UI';
+    ctx.fillText(`HAFIZA (${hw.ram_total_gb || 0} GB)`, rightX + 8, cy + 18);
     ctx.fillStyle = '#FDE68A';
-    ctx.font = '700 22px Segoe UI';
-    ctx.fillText(`${Math.round(appState.ramDisplay)}%`, rightX + 8, cy + 44);
+    ctx.font = '700 20px Segoe UI';
+    ctx.fillText(`${Math.round(appState.ramDisplay)}%`, rightX + 8, cy + 40);
 
     // 3) Center Interactive AI Voice Core Orb
-    const orbBaseR = 76;
-    const pulseBoost = phase === 'wake' ? 10 : phase === 'listening' ? 8 : phase === 'speaking' ? 7 : 3;
-    const orbR = orbBaseR + Math.sin(t * 3.1) * pulseBoost + appState.smoothLevel * 12;
+    const orbBaseR = 64;
+    const pulseBoost = phase === 'wake' ? 8 : phase === 'listening' ? 6 : phase === 'speaking' ? 5 : 2.5;
+    const orbR = orbBaseR + Math.sin(t * 3.1) * pulseBoost + appState.smoothLevel * 10;
 
-    // Outer ambient glow
-    const glow = ctx.createRadialGradient(centerX, cy, 12, centerX, cy, orbR + 48);
+    const glow = ctx.createRadialGradient(centerX, cy, 10, centerX, cy, orbR + 42);
     glow.addColorStop(0, `${meta.color}44`);
     glow.addColorStop(0.6, `${meta.color}16`);
     glow.addColorStop(1, 'transparent');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(centerX, cy, orbR + 48, 0, Math.PI * 2);
+    ctx.arc(centerX, cy, orbR + 42, 0, Math.PI * 2);
     ctx.fill();
 
-    // Expanding shockwave ring during wake / listening / speaking
     if (phase === 'wake' || phase === 'listening' || phase === 'speaking') {
       for (let w = 0; w < 2; w++) {
         const waveProg = ((t * 0.9 + w * 0.5) % 1);
         ctx.beginPath();
-        ctx.arc(centerX, cy, orbBaseR + waveProg * 46, 0, Math.PI * 2);
+        ctx.arc(centerX, cy, orbBaseR + waveProg * 40, 0, Math.PI * 2);
         ctx.strokeStyle = `${meta.color}${Math.round((1 - waveProg) * 140).toString(16).padStart(2, '0')}`;
         ctx.lineWidth = 2;
         ctx.stroke();
       }
     }
 
-    // Radial frequency equalizer bars around orb
-    const barCount = 56;
+    const barCount = 52;
     for (let i = 0; i < barCount; i++) {
       const ang = (i / barCount) * Math.PI * 2 + (phase === 'thinking' ? t * 2.4 : t * 0.25);
       const wave = 0.5 + 0.5 * Math.sin(i * 0.75 - t * 6.5);
-      const barLen = 5 + appState.smoothLevel * 28 * wave + (phase === 'wake' ? 10 * wave : 0);
-      const r1 = orbBaseR + 10;
+      const barLen = 4 + appState.smoothLevel * 24 * wave + (phase === 'wake' ? 8 * wave : 0);
+      const r1 = orbBaseR + 8;
       const r2 = r1 + barLen;
       ctx.beginPath();
       ctx.moveTo(centerX + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
       ctx.lineTo(centerX + Math.cos(ang) * r2, cy + Math.sin(ang) * r2);
-      ctx.strokeStyle = i % 2 === 0 ? meta.color : '#8B5CF6';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = i % 2 === 0 ? meta.color : '#6366F1';
+      ctx.lineWidth = 2;
       ctx.stroke();
     }
 
-    // Inner orbital spinning arcs
     ctx.beginPath();
     ctx.arc(centerX, cy, orbBaseR - 6, t * 1.1, t * 1.1 + Math.PI * 1.25);
     ctx.strokeStyle = meta.color;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.4;
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(centerX, cy, orbBaseR - 14, -t * 1.4, -t * 1.4 + Math.PI * 0.9);
+    ctx.arc(centerX, cy, orbBaseR - 13, -t * 1.4, -t * 1.4 + Math.PI * 0.9);
     ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // Dark center core disc + label
     ctx.beginPath();
-    ctx.arc(centerX, cy, orbBaseR - 19, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(6, 8, 14, 0.92)';
+    ctx.arc(centerX, cy, orbBaseR - 17, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(6, 7, 11, 0.94)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.09)';
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    ctx.fillStyle = '#F9FAFB';
-    ctx.font = '700 17px Segoe UI';
+    ctx.fillStyle = '#F4F6FB';
+    ctx.font = '700 15px Segoe UI';
     ctx.textAlign = 'center';
     ctx.fillText(meta.core, centerX, cy + 2);
     ctx.fillStyle = meta.color;
-    ctx.font = '600 10px Segoe UI';
-    ctx.fillText(v.stt_device ? `STT: ${String(v.stt_device).toUpperCase()}` : 'VOICE CORE', centerX, cy + 22);
+    ctx.font = '600 9.5px Segoe UI';
+    ctx.fillText(v.stt_device ? `STT: ${String(v.stt_device).toUpperCase()}` : 'VOICE CORE', centerX, cy + 20);
   }
 
   requestAnimationFrame(drawHudFrame);
