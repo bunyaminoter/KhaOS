@@ -907,3 +907,11 @@ async def test_agent_blocks_brace_tool_syntax_and_cleans_google_search_and_close
     core.calls.clear()
     r_search2 = await agent.handle("Google'da diyot lazer araştır")
     assert core.calls == [("web.search", {"query": "diyot lazer", "engine": "google"})]
+
+
+def test_fuzzy_whatsapp_contact_resolution() -> None:
+    from khaos_brain.agent import _resolve_contact_local
+
+    contacts = {"ezgi": "+15550000001", "abim": "+15550000002", "annem": "+15550000003"}
+    assert _resolve_contact_local("izgi", contacts) == ("ezgi", "+15550000001")
+    assert _resolve_contact_local("güneyem", contacts) is None

@@ -104,6 +104,41 @@ async def _recover_mic_if_needed(
     return ok
 
 
+async def _build_dynamic_stt_vocab(
+    agent: Agent,
+    settings: BrainSettings,
+) -> tuple[str | None, str | None]:
+    """Augment base STT prompt and hotwords with saved WhatsApp contacts and app aliases."""
+    base_prompt = (settings.stt_command_prompt or "").strip() or None
+    core = getattr(agent, "_core", None)
+    if core is None or not hasattr(core, "call"):
+        return base_prompt, None
+
+    extra_terms: list[str] = []
+    try:
+        clist = await core.call("whatsapp.contacts_list", {})
+        for item in (clist.get("data") or {}).get("contacts") or []:
+            if isinstance(item, dict) and item.get("name"):
+                extra_terms.append(str(item["name"]).strip())
+    except Exception:
+        pass
+    try:
+        alist = await core.call("apps.list", {})
+        for item in (alist.get("data") or {}).get("apps") or []:
+            if isinstance(item, dict) and item.get("name"):
+                extra_terms.append(str(item["name"]).strip())
+    except Exception:
+        pass
+
+    dedup_terms = [t for t in dict.fromkeys(extra_terms) if t][:50]
+    if not dedup_terms:
+        return base_prompt, None
+
+    names_str = ", ".join(dedup_terms)
+    full_prompt = f"{base_prompt} Kişiler ve uygulamalar: {names_str}." if base_prompt else names_str
+    return full_prompt, " ".join(dedup_terms)
+
+
 async def _handle_and_speak(
     agent: Agent,
     active_tts: TTSBackend,
@@ -266,7 +301,10 @@ async def run_voice(
             if not isinstance(active_tts, NullTTS):
                 await asyncio.sleep(0.10)
 
-    async def _capture_command_after_ack(cmd_prompt_val: str | None) -> str:
+    async def _capture_command_after_ack(
+        cmd_prompt_val: str | None,
+        cmd_hotwords_val: str | None = None,
+    ) -> str:
         """Keep mic actively listening for user's command right after saying 'Efendim?'."""
         for _ in range(2):
             mic.drain()
@@ -282,7 +320,12 @@ async def run_voice(
             )
             if not got_cmd:
                 return ""
-            cmd_text = await _transcribe_audio(stt, cmd_audio, initial_prompt=cmd_prompt_val)
+            cmd_text = await _transcribe_audio(
+                stt,
+                cmd_audio,
+                initial_prompt=cmd_prompt_val,
+                hotwords=cmd_hotwords_val,
+            )
             if cmd_text:
                 return cmd_text
         return ""
@@ -352,7 +395,7 @@ async def run_voice(
     pending_asked_at = 0.0
     last_level_ts = 0.0
     session_active = False
-    cmd_prompt = settings.stt_command_prompt or None
+    cmd_prompt, cmd_hotwords = await _build_dynamic_stt_vocab(agent, settings)
 
     def _idle_label() -> str:
         return "Oturum açık ('KhaOS' demen yeterli)" if session_active else "Hey KhaOS bekleniyor"
@@ -384,7 +427,12 @@ async def run_voice(
                                 hotwords=CONFIRM_HOTWORDS,
                             )
                         else:
-                            text = await _transcribe_audio(stt, audio, initial_prompt=cmd_prompt)
+                            text = await _transcribe_audio(
+                                stt,
+                                audio,
+                                initial_prompt=cmd_prompt,
+                                hotwords=cmd_hotwords,
+                            )
                         if text:
                             await _handle_and_speak(agent, active_tts, text, state=state)
                             pending_asked_at = await _listen_for_confirmation(
@@ -497,11 +545,16 @@ async def run_voice(
                         hotwords=CONFIRM_HOTWORDS,
                     )
                 else:
+                    wake_hw = WAKE_HOTWORDS
+                    if session_active:
+                        wake_hw = f"{SESSION_WAKE_HOTWORDS} {cmd_hotwords}" if cmd_hotwords else SESSION_WAKE_HOTWORDS
+                    elif cmd_hotwords:
+                        wake_hw = f"{WAKE_HOTWORDS} {cmd_hotwords}"
                     text = await _transcribe_audio(
                         stt,
                         audio,
                         initial_prompt=None,
-                        hotwords=None if session_active else WAKE_HOTWORDS,
+                        hotwords=wake_hw,
                     )
                 if not text:
                     continue
@@ -571,7 +624,7 @@ async def run_voice(
                         state.add_event("wake", f"Uyandırma algılandı ({settings.wake_ack_phrase})")
                         state.set_phase("wake", detail=settings.wake_ack_phrase)
                     await _signal_listening()
-                    cmd_text = await _capture_command_after_ack(cmd_prompt)
+                    cmd_text = await _capture_command_after_ack(cmd_prompt, cmd_hotwords)
                     if cmd_text:
                         if is_session_close_command(cmd_text):
                             session_active = False

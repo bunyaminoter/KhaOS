@@ -102,3 +102,8 @@ def test_session_wake_phrases_and_close_commands() -> None:
     assert is_session_close_command("bilgisayarı kapat") is False
     assert is_session_close_command("KhaOS YouTube'u kapat") is False
     assert is_session_close_command("Google Chrome'u kapat") is False
+
+    # Phonetic STT wake variants
+    assert match_wake_phrase("Caos, YouTube aç", session) == (True, "YouTube aç")
+    assert match_wake_phrase("Kalsu Chrome aç", session) == (True, "Chrome aç")
+    assert match_wake_phrase("Hey klaus, ses aç", initial) == (True, "ses aç")

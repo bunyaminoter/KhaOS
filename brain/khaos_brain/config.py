@@ -30,6 +30,8 @@ def default_wake_phrases() -> list[str]:
         "hey keyos",
         "hey kayos",
         "hey chaos",
+        "hey caos",
+        "hey klaus",
         "hey kahos",
         "hey kaus",
         "hey keoz",
@@ -53,6 +55,9 @@ def default_session_wake_phrases() -> list[str]:
         "keyos",
         "kayos",
         "chaos",
+        "caos",
+        "kalsu",
+        "klaus",
         "kahos",
         "kaus",
         "keoz",
@@ -103,7 +108,7 @@ class BrainSettings(BaseModel):
         "WhatsApp'tan mesaj gönder, Google'da ara, araştır, YouTube'da şarkı aç, müziği durdur, "
         "uygulamayı kapat, sekmesini kapat, sesi ayarla. "
         "WhatsApp, YouTube, Discord, Spotify, Steam, Chrome, Opera, Edge, "
-        "VS Code, Valorant, Riot, Epic Games, Wikipedia, Google, VLC, Terminal, "
+        "VS Code, Visual Studio, Instagram, Twitter, Valorant, Riot, Epic Games, Wikipedia, Google, VLC, Terminal, "
         "Paint, Word, Excel, KhaOS."
     )
     language: str = "tr"  # "tr" or "auto" for automatic bilingual detection

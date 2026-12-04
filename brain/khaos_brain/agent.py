@@ -7,6 +7,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Any, Protocol
 
 from khaos_brain.config import BrainSettings
@@ -393,6 +394,23 @@ def _resolve_contact_local(query: str, contacts: dict[str, str]) -> tuple[str, s
             raise ValueError(
                 f"Rehberde '{candidate_q}' ile eşleşen birden fazla kişi var: {names}. Hangisini kastettin?"
             )
+
+        # Safe fuzzy fallback for minor STT vowel/consonant slips (e.g. 'izgi' -> 'ezgi')
+        if len(q_folded) >= 4 and items:
+            scored: list[tuple[float, tuple[str, str]]] = []
+            for name, phone in items:
+                folded_name = _fold_tr(name)
+                best_for_contact = SequenceMatcher(None, q_folded, folded_name).ratio()
+                for tok in folded_name.split():
+                    if len(tok) >= 3:
+                        best_for_contact = max(best_for_contact, SequenceMatcher(None, q_folded, tok).ratio())
+                if best_for_contact >= 0.75:
+                    scored.append((best_for_contact, (name, phone)))
+            if scored:
+                scored.sort(key=lambda pair: pair[0], reverse=True)
+                best_ratio, best_item = scored[0]
+                if len(scored) == 1 or (best_ratio - scored[1][0]) >= 0.10:
+                    return best_item
     return None
 
 
