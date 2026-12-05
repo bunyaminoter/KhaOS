@@ -51,7 +51,7 @@ class CoreClient:
         if self._ws is not None:
             return
 
-        ws = await websockets.connect(self._url)
+        ws = await websockets.connect(self._url, max_size=16 * 1024 * 1024)
         try:
             hello = {
                 "type": "hello",
@@ -90,9 +90,10 @@ class CoreClient:
         logger.info("Connected to KhaOS Core at %s (session=%s)", self._url, self.session)
 
     async def _reader_loop(self) -> None:
-        assert self._ws is not None
+        ws = self._ws
+        assert ws is not None
         try:
-            async for raw in self._ws:
+            async for raw in ws:
                 try:
                     msg = json.loads(raw)
                 except json.JSONDecodeError:
@@ -120,6 +121,9 @@ class CoreClient:
             self._fail_pending(ConnectionError(f"KhaOS Core connection lost: {exc}"))
         else:
             self._fail_pending(ConnectionError("KhaOS Core WebSocket closed"))
+        finally:
+            if self._ws is ws:
+                self._ws = None
 
     def _fail_pending(self, exc: Exception) -> None:
         for fut in self._pending_results.values():
@@ -148,32 +152,48 @@ class CoreClient:
             if self._pending_actions is fut:
                 self._pending_actions = None
 
+    async def _ensure_connected(self) -> ClientConnection:
+        if self._ws is None:
+            try:
+                await self.connect()
+            except Exception as exc:
+                raise CoreClientError(f"KhaOS Core bağlantısı kurulamadı: {exc}") from exc
+        assert self._ws is not None
+        return self._ws
+
     async def call(self, name: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """Dispatch an action on KhaOS Core and return {'ok', 'data'|'error'}."""
-        ws = self._require_ws()
-        self._counter += 1
-        req_id = f"brain-{self._counter}"
-        loop = asyncio.get_running_loop()
-        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
-        self._pending_results[req_id] = fut
+        for attempt in range(2):
+            ws = await self._ensure_connected()
+            self._counter += 1
+            req_id = f"brain-{self._counter}"
+            loop = asyncio.get_running_loop()
+            fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+            self._pending_results[req_id] = fut
 
-        payload = {
-            "type": "action",
-            "id": req_id,
-            "name": name,
-            "params": params or {},
-        }
-        try:
-            await ws.send(json.dumps(payload))
-            msg = await asyncio.wait_for(fut, timeout=self._request_timeout_s)
-        except TimeoutError as exc:
-            raise CoreClientError(
-                f"'{name}' işlemi zaman aşımına uğradı ({self._request_timeout_s:.0f} sn)."
-            ) from exc
-        except OSError as exc:
-            raise CoreClientError(f"KhaOS Core bağlantısı koptu: {exc}") from exc
-        finally:
-            self._pending_results.pop(req_id, None)
+            payload = {
+                "type": "action",
+                "id": req_id,
+                "name": name,
+                "params": params or {},
+            }
+            try:
+                await ws.send(json.dumps(payload))
+                msg = await asyncio.wait_for(fut, timeout=self._request_timeout_s)
+                break
+            except TimeoutError as exc:
+                raise CoreClientError(
+                    f"'{name}' işlemi zaman aşımına uğradı ({self._request_timeout_s:.0f} sn)."
+                ) from exc
+            except (websockets.exceptions.ConnectionClosed, OSError) as exc:
+                if self._ws is ws:
+                    self._ws = None
+                if attempt == 0:
+                    logger.info("KhaOS Core bağlantısı yenileniyor (%s)...", exc)
+                    continue
+                raise CoreClientError(f"KhaOS Core bağlantısı koptu: {exc}") from exc
+            finally:
+                self._pending_results.pop(req_id, None)
 
         out: dict[str, Any] = {"ok": bool(msg.get("ok", False))}
         if "data" in msg:

@@ -66,3 +66,33 @@ async def test_core_client_rejects_bad_token(tmp_config_dir) -> None:
         with pytest.raises(CoreAuthError):
             await client.connect()
         await client.close()
+
+
+async def test_core_client_handles_large_payload_and_auto_reconnects(
+    tmp_config_dir, monkeypatch
+) -> None:
+    from khaos_core.backends.fake import FakeSystemBackend
+
+    monkeypatch.setattr(
+        FakeSystemBackend,
+        "capture_screen",
+        lambda self, max_width=1280: {
+            "mime_type": "image/png",
+            "width": 1280,
+            "height": 720,
+            "image_b64": "A" * 1_250_000,
+        },
+    )
+    async with _running_core(tmp_config_dir) as (ws_url, token):
+        async with CoreClient(ws_url, token) as client:
+            # Test >1 MiB payload tolerance (previous 1009 failure threshold was 1 MiB)
+            cap_res = await client.call("system.capture_screen", {"max_width": 1280})
+            assert cap_res["ok"] is True
+            assert len(cap_res["data"]["image_b64"]) == 1_250_000
+
+            # Force close underlying WebSocket and confirm next call reconnects transparently
+            assert client._ws is not None
+            await client._ws.close()
+            await asyncio.sleep(0.05)
+            vol_res = await client.call("volume.get", {})
+            assert vol_res["ok"] is True

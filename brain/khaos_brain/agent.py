@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any, Protocol
 
-from khaos_brain.config import BrainSettings, get_brain_config_path
+from khaos_brain.config import BrainSettings, get_brain_config_path, get_config_dir
 from khaos_brain.integrations.google_workspace import GoogleWorkspaceClient
 from khaos_brain.integrations.weather import WeatherClient
 from khaos_brain.llm.base import Conversation, LLMError, LLMProvider, LLMUnavailableError, ToolCall
@@ -419,6 +419,42 @@ def _resolve_contact_local(query: str, contacts: dict[str, str]) -> tuple[str, s
                 best_ratio, best_item = scored[0]
                 if len(scored) == 1 or (best_ratio - scored[1][0]) >= 0.10:
                     return best_item
+    return None
+
+
+def _load_local_core_contacts() -> dict[str, str] | None:
+    """Fallback read of saved contacts from Core config.json if Core RPC is unreachable."""
+    try:
+        cfg_path = get_config_dir() / "config.json"
+        if not cfg_path.is_file():
+            return None
+        raw = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+        contacts = raw.get("contacts")
+        if not isinstance(contacts, dict):
+            return None
+        return {str(k): str(v) for k, v in contacts.items() if k and v}
+    except Exception:
+        return None
+
+
+def _recover_contact_from_user_text(
+    raw_contact: str,
+    user_text: str,
+    contacts: dict[str, str],
+) -> tuple[str, str] | None:
+    """Recover exact contact when LLM strips Turkish suffix (e.g. 'abime' -> 'abi' when 'abim' is saved)."""
+    raw_folded = _fold_tr(raw_contact)
+    if not raw_folded or not user_text:
+        return None
+    for tok in re.findall(r"[^\W_]+", user_text):
+        tok_folded = _fold_tr(tok)
+        if len(tok_folded) > len(raw_folded) and tok_folded.startswith(raw_folded):
+            try:
+                match = _resolve_contact_local(tok, contacts)
+            except ValueError:
+                continue
+            if match is not None:
+                return match
     return None
 
 
@@ -1338,25 +1374,40 @@ class Agent:
                             if not any(ch.isdigit() for ch in raw_contact) and (
                                 "whatsapp__contacts_list" in self._specs_by_encoded
                             ):
+                                contacts_map: dict[str, str] | None = None
                                 try:
                                     clist = await self._core.call("whatsapp.contacts_list", {})
-                                except Exception:
-                                    clist = {}
-                                raw_items = (clist.get("data") or {}).get("contacts") if clist.get("ok") else None
-                                if isinstance(raw_items, list):
-                                    contacts_map = {
-                                        str(item["name"]): str(item["phone"])
-                                        for item in raw_items
-                                        if isinstance(item, dict) and item.get("name") and item.get("phone")
-                                    }
-                                    try:
-                                        resolved = _resolve_contact_local(raw_contact, contacts_map)
-                                    except ValueError as exc:
+                                    raw_items = (clist.get("data") or {}).get("contacts") if clist.get("ok") else None
+                                    if isinstance(raw_items, list):
+                                        contacts_map = {
+                                            str(item["name"]): str(item["phone"])
+                                            for item in raw_items
+                                            if isinstance(item, dict) and item.get("name") and item.get("phone")
+                                        }
+                                except Exception as exc:
+                                    logger.warning("Core whatsapp.contacts_list failed (%s); trying local fallback.", exc)
+
+                                if contacts_map is None:
+                                    contacts_map = _load_local_core_contacts()
+                                if contacts_map is None:
+                                    return (
+                                        "Rehber doğrulanamadığı için güvenlik amacıyla WhatsApp mesajı "
+                                        "başlatılmadı. Lütfen Core bağlantısını kontrol et."
+                                    )
+
+                                try:
+                                    resolved = _resolve_contact_local(raw_contact, contacts_map)
+                                except ValueError as exc:
+                                    recovered = _recover_contact_from_user_text(raw_contact, text, contacts_map)
+                                    if recovered is None:
                                         return str(exc)
-                                    if resolved is None:
-                                        return f"Rehberde '{raw_contact}' adında bir kişi bulunamadı."
-                                    matched_contact = resolved[0]
-                                    args["contact"] = matched_contact
+                                    resolved = recovered
+                                if resolved is None:
+                                    resolved = _recover_contact_from_user_text(raw_contact, text, contacts_map)
+                                if resolved is None:
+                                    return f"Rehberde '{raw_contact}' adında bir kişi bulunamadı."
+                                matched_contact = resolved[0]
+                                args["contact"] = matched_contact
                             if _whatsapp_missing_message_body(text, raw_contact, matched_contact):
                                 return f"{matched_contact} kişisine ne yazmamı istersin?"
 

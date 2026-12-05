@@ -916,3 +916,129 @@ def test_fuzzy_whatsapp_contact_resolution() -> None:
     assert _resolve_contact_local("izgi", contacts) == ("ezgi", "+15550000001")
     assert _resolve_contact_local("izgiye", contacts) == ("ezgi", "+15550000001")
     assert _resolve_contact_local("güneyem", contacts) is None
+
+
+async def test_whatsapp_confirmation_is_fail_closed_when_contacts_lookup_fails(
+    sample_schemas, tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("KHAOS_CONFIG_DIR", str(tmp_path / "empty_cfg"))
+    schemas = [
+        *sample_schemas,
+        {
+            "name": "whatsapp.contacts_list",
+            "description": "List contacts",
+            "dangerous": False,
+            "params_schema": {"type": "object", "properties": {}},
+        },
+        {
+            "name": "whatsapp.send_message",
+            "description": "Send message",
+            "dangerous": True,
+            "params_schema": {
+                "type": "object",
+                "properties": {"contact": {"type": "string"}, "text": {"type": "string"}},
+                "required": ["contact", "text"],
+            },
+        },
+    ]
+
+    class _DisconnectedCore(FakeCoreBridge):
+        async def call(self, name, params=None):
+            if name == "whatsapp.contacts_list":
+                raise ConnectionError("Core WebSocket closed")
+            return await super().call(name, params)
+
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="1",
+                        name="whatsapp__send_message",
+                        arguments={"contact": "abi", "text": "nasılsın"},
+                    )
+                ]
+            )
+        ]
+    )
+    agent = Agent(_DisconnectedCore(schemas), provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    reply = await agent.handle("WhatsApp'ta abime nasılsın yaz")
+    assert "Rehber doğrulanamadığı için" in reply
+    assert "Onaylıyor musun?" not in reply
+    assert agent.has_pending_confirmation is False
+
+
+async def test_whatsapp_ambiguous_contact_blocked_and_abime_recovered(sample_schemas) -> None:
+    schemas = [
+        *sample_schemas,
+        {
+            "name": "whatsapp.contacts_list",
+            "description": "List contacts",
+            "dangerous": False,
+            "params_schema": {"type": "object", "properties": {}},
+        },
+        {
+            "name": "whatsapp.send_message",
+            "description": "Send message",
+            "dangerous": True,
+            "params_schema": {
+                "type": "object",
+                "properties": {"contact": {"type": "string"}, "text": {"type": "string"}},
+                "required": ["contact", "text"],
+            },
+        },
+    ]
+
+    class _MultiAbiCore(FakeCoreBridge):
+        async def call(self, name, params=None):
+            if name == "whatsapp.contacts_list":
+                return {
+                    "ok": True,
+                    "data": {
+                        "contacts": [
+                            {"name": "abim", "phone": "+15550000010"},
+                            {"name": "atilla abi", "phone": "+15550000011"},
+                            {"name": "burak abi", "phone": "+15550000012"},
+                        ]
+                    },
+                }
+            return await super().call(name, params)
+
+    provider = FakeLLMProvider(
+        [
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="1",
+                        name="whatsapp__send_message",
+                        arguments={"contact": "abi", "text": "selam"},
+                    )
+                ]
+            ),
+            LLMResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="2",
+                        name="whatsapp__send_message",
+                        arguments={"contact": "abi", "text": "nasılsın"},
+                    )
+                ]
+            ),
+        ]
+    )
+    agent = Agent(_MultiAbiCore(schemas), provider, BrainSettings(provider="fake"))
+    await agent.start()
+
+    # 1) User literally said "abi" -> ambiguous across abim/atilla abi/burak abi -> NO confirmation!
+    ambig_reply = await agent.handle("WhatsApp'ta abi kişisine selam yaz")
+    assert "birden fazla kişi var" in ambig_reply
+    assert "Onaylıyor musun?" not in ambig_reply
+    assert agent.has_pending_confirmation is False
+
+    # 2) User said "abime" while LLM stripped to "abi" -> recovers unique "abim" and asks confirmation!
+    ok_reply = await agent.handle("WhatsApp'ta abime nasılsın yaz")
+    assert "abim kişisine 'nasılsın'" in ok_reply
+    assert "Onaylıyor musun?" in ok_reply
+    assert agent.has_pending_confirmation is True
