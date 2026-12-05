@@ -58,6 +58,40 @@ def unload_ollama_model(ollama_url: str, model: str, *, timeout_s: float = 5.0) 
         return False
 
 
+def _is_service_process(proc: psutil.Process, service_name: str) -> bool:
+    """Return True only if proc belongs to KhaOS Core, Brain, or Ollama — never user apps."""
+    try:
+        exe_name = (proc.name() or "").lower()
+        cmdline = " ".join(proc.cmdline() or []).lower()
+    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+        return False
+
+    if service_name == "khaos_core":
+        return exe_name.startswith("python") and "khaos_core" in cmdline
+    if service_name == "khaos_brain":
+        return exe_name.startswith("python") and "khaos_brain" in cmdline
+    if service_name == "ollama":
+        return exe_name.startswith("ollama")
+    return False
+
+
+def _kill_pid_only(pid: int) -> None:
+    """Terminate a single PID cleanly without killing its descendant user apps (/T omitted)."""
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/PID", str(pid), "/F"],
+            creationflags=_CREATE_NO_WINDOW,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        return
+    try:
+        psutil.Process(pid).terminate()
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        pass
+
+
 def _terminate_orphan_brain_processes() -> None:
     """Terminate any lingering khaos_brain processes to prevent duplicate audio/LLM loops."""
     for proc in psutil.process_iter(["pid", "cmdline"]):
@@ -67,16 +101,7 @@ def _terminate_orphan_brain_processes() -> None:
             if "-m khaos_brain" in joined or (
                 "-m" in cmdline and "khaos_brain" in cmdline
             ):
-                if sys.platform == "win32":
-                    subprocess.run(
-                        ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                        creationflags=_CREATE_NO_WINDOW,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        check=False,
-                    )
-                else:
-                    proc.terminate()
+                _kill_pid_only(proc.pid)
         except Exception:
             continue
 
@@ -88,13 +113,18 @@ def _terminate_process(proc: Any, name: str) -> None:
         if proc.poll() is not None:
             return
         if sys.platform == "win32" and isinstance(proc, subprocess.Popen):
-            subprocess.run(
-                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                creationflags=_CREATE_NO_WINDOW,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
+            service_child_pids: list[int] = []
+            try:
+                parent = psutil.Process(proc.pid)
+                for child in parent.children(recursive=True):
+                    if _is_service_process(child, name):
+                        service_child_pids.append(child.pid)
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                pass
+
+            for child_pid in reversed(service_child_pids):
+                _kill_pid_only(child_pid)
+            _kill_pid_only(proc.pid)
             try:
                 proc.wait(timeout=2.0)
             except Exception:

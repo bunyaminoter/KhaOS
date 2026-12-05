@@ -194,6 +194,43 @@ def test_service_manager_detects_early_brain_crash(tmp_path: Path, monkeypatch) 
     assert mgr.last_error and "KhaOS Brain" in mgr.last_error
 
 
+def test_service_process_filter_spares_user_apps_and_no_tree_kill(monkeypatch) -> None:
+    import subprocess
+    from khaos_launcher.manager import _is_service_process, _kill_pid_only
+
+    class _FakePsutilProc:
+        def __init__(self, exe: str, cmdline: list[str]) -> None:
+            self._exe = exe
+            self._cmdline = cmdline
+
+        def name(self) -> str:
+            return self._exe
+
+        def cmdline(self) -> list[str]:
+            return self._cmdline
+
+    assert _is_service_process(_FakePsutilProc("pythonw.exe", ["pythonw.exe", "-m", "khaos_core"]), "khaos_core") is True
+    assert _is_service_process(_FakePsutilProc("pythonw.exe", ["pythonw.exe", "-m", "khaos_brain"]), "khaos_brain") is True
+    assert _is_service_process(_FakePsutilProc("ollama.exe", ["ollama.exe", "serve"]), "ollama") is True
+
+    for app_exe, app_cmd in (
+        ("chrome.exe", [r"C:\Program Files\Google\Chrome\Application\chrome.exe", "https://youtube.com"]),
+        ("msedge.exe", ["msedge.exe", "--profile-directory=Default"]),
+        ("opera.exe", ["opera.exe"]),
+        ("Spotify.exe", ["Spotify.exe"]),
+        ("Code.exe", ["Code.exe"]),
+    ):
+        assert _is_service_process(_FakePsutilProc(app_exe, app_cmd), "khaos_core") is False
+        assert _is_service_process(_FakePsutilProc(app_exe, app_cmd), "khaos_brain") is False
+
+    captured_cmds: list[list[str]] = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kwargs: captured_cmds.append(list(cmd)))
+    _kill_pid_only(9999)
+    if sys.platform == "win32":
+        assert captured_cmds == [["taskkill", "/PID", "9999", "/F"]]
+        assert "/T" not in captured_cmds[0]
+
+
 def test_startup_registry_isolated_subkey(tmp_path: Path) -> None:
     if sys.platform != "win32":
         return

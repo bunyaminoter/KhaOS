@@ -18,6 +18,29 @@ import psutil
 import screen_brightness_control as sbc
 
 _URI_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:(?://.*)?$")
+_DETACHED_FLAGS = (
+    getattr(subprocess, "DETACHED_PROCESS", 0)
+    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+)
+_BREAKAWAY_FLAG = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+
+
+def _spawn_detached(cmd: list[str]) -> subprocess.Popen[Any]:
+    """Launch a user application detached from KhaOS Core's process group and handles."""
+    try:
+        return subprocess.Popen(
+            cmd,
+            shell=False,
+            close_fds=True,
+            creationflags=_DETACHED_FLAGS | _BREAKAWAY_FLAG,
+        )
+    except OSError:
+        return subprocess.Popen(
+            cmd,
+            shell=False,
+            close_fds=True,
+            creationflags=_DETACHED_FLAGS,
+        )
 _CF_UNICODETEXT = 13
 _GMEM_MOVEABLE = 0x0002
 _GMEM_ZEROINIT = 0x0040
@@ -165,12 +188,12 @@ class WindowsSystemBackend:
 
         launch_path = Path(launch)
         if launch_path.is_file():
-            proc = subprocess.Popen([str(launch_path)], shell=False)
+            proc = _spawn_detached([str(launch_path)])
             return {"launched": launch, "pid": proc.pid, "method": "popen"}
 
         resolved = shutil.which(launch)
         if resolved:
-            proc = subprocess.Popen([resolved], shell=False)
+            proc = _spawn_detached([resolved])
             return {"launched": launch, "pid": proc.pid, "method": "popen"}
 
         os.startfile(launch)  # noqa: S606 - whitelisted alias fallback
