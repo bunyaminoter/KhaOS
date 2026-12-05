@@ -48,6 +48,7 @@ _PREFIX_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("memory__", ("not", "hatırla", "görev", "hafıza", "dün", "kaydet", "unutma", "randevu")),
     ("vision__", ("ekran", "görüntü", "hata", "gör", "bak", "analiz")),
     ("google__", ("mail", "eposta", "e-posta", "takvim", "ajanda", "brifing", "özet", "toplantı")),
+    ("weather__", ("hava", "derece", "yağmur", "kar", "güneş", "rüzgar", "sıcaklık", "soğuk", "nem", "şemsiye", "fırtına", "tahmin", "brifing")),
     ("whatsapp__", ("whatsapp", "mesaj", "rehber", "kişi", "yaz", "gönder")),
     ("apps__", ("uygulama", "liste")),
     ("mouse__", ("fare", "tıkla", "kaydır")),

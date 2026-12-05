@@ -10,7 +10,142 @@
 <body>
   <canvas id="bg-contours" aria-hidden="true"></canvas>
 
-  <div class="app-shell">
+  <div class="app-shell" id="app-shell" data-view="home">
+    <!-- ================================================================
+         VIEW 1: MINIMALIST JARVIS HOME HUD (Default Landing View)
+         ================================================================ -->
+    <div id="view-home" class="home-shell active">
+      <header class="home-topbar">
+        <div class="home-brand">
+          <span class="brand-dot" id="home-status-dot"></span>
+          <span class="home-wordmark">KhaOS</span>
+          <span class="phase-pill idle" id="home-phase-pill">DİNLEMEDE</span>
+        </div>
+
+        <div class="home-top-actions">
+          <button class="home-pill-btn" id="home-btn-mode" onclick="toggleHomeServiceMode()" title="Aktif Mod / Oyun Modu Değiştir">
+            <span class="home-mode-indicator" id="home-mode-dot"></span>
+            <span id="home-mode-label">Aktif Mod</span>
+          </button>
+          <button class="home-pill-btn primary" id="btn-open-control" onclick="setAppView('control')">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            <span>Kontrol Merkezi</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="home-main">
+        <div class="home-grid">
+          <!-- Left Ambient Card: Time, Greeting & Voice Status -->
+          <section class="hud-glass hud-clock-card" aria-label="Saat ve Durum">
+            <div class="hud-eyebrow" id="home-greeting">İYİ GÜNLER</div>
+            <div class="hud-clock-time mono" id="home-clock">--:--</div>
+            <div class="hud-clock-date" id="home-date">--</div>
+            <div class="hud-status-line">
+              <span class="pulse-dot cyan"></span>
+              <span id="home-voice-detail">"Hey KhaOS" bekleniyor...</span>
+            </div>
+          </section>
+
+          <!-- Centerpiece: JARVIS Arc-Reactor Living Voice Orb -->
+          <section class="hud-orb-stage" aria-label="KhaOS Ses Çekirdeği">
+            <div class="orb-canvas-box">
+              <canvas id="home-orb-canvas" width="340" height="340"></canvas>
+            </div>
+            <div class="confirm-bar compact hidden" id="home-confirm-bar">
+              <div class="confirm-info">
+                <span class="confirm-tag">ONAY</span>
+                <span class="confirm-text" id="home-confirm-text"></span>
+              </div>
+              <div class="confirm-actions">
+                <button class="btn-approve" onclick="submitTextCommand('Evet, onaylıyorum')">Onayla</button>
+                <button class="btn-reject" onclick="submitTextCommand('İptal et')">İptal</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Right Ambient Card: Live Weather + 3-Day Forecast -->
+          <section class="hud-glass hud-weather-card" aria-label="Anlık Hava Durumu">
+            <div class="weather-head">
+              <div class="weather-loc">
+                <svg class="ico cyan-txt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                <span class="weather-city-name" id="weather-city-label">İstanbul</span>
+              </div>
+              <div class="weather-actions">
+                <button type="button" class="weather-icon-btn" onclick="toggleCityEditor()" title="Şehir değiştir">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                </button>
+                <button type="button" class="weather-icon-btn" id="weather-refresh-btn" onclick="refreshWeather(true)" title="Hava durumunu yenile">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <form class="weather-city-form hidden" id="weather-city-form" onsubmit="return submitWeatherCity(event)">
+              <input type="text" id="weather-city-input" placeholder="Şehir adı (ör. Ankara)" maxlength="60" autocomplete="off" />
+              <button type="submit" class="btn-send small">Kaydet</button>
+            </form>
+
+            <div class="weather-hero">
+              <div class="weather-icon-box" id="weather-icon-box"></div>
+              <div class="weather-temp-col">
+                <div class="weather-temp mono" id="weather-temp">--°</div>
+                <div class="weather-cond" id="weather-cond">Yükleniyor...</div>
+              </div>
+            </div>
+
+            <div class="weather-meta-pills">
+              <span class="w-pill" id="weather-feels">Hissedilen --°</span>
+              <span class="w-pill" id="weather-humidity">Nem --%</span>
+              <span class="w-pill" id="weather-wind">Rüzgar -- km/s</span>
+              <span class="w-pill" id="weather-precip">Yağış --%</span>
+            </div>
+
+            <div class="weather-forecast-row" id="weather-forecast-row">
+              <div class="forecast-item"><span class="f-day">Bugün</span><span class="f-val">--° / --°</span></div>
+              <div class="forecast-item"><span class="f-day">Yarın</span><span class="f-val">--° / --°</span></div>
+              <div class="forecast-item"><span class="f-day">--</span><span class="f-val">--° / --°</span></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Bottom Minimalist Dialogue + Ask Dock -->
+        <section class="home-dock">
+          <div class="hud-glass home-dialogue" id="home-dialogue">
+            <div class="dialogue-row user">
+              <span class="dialogue-tag">SEN</span>
+              <span class="dialogue-text" id="home-last-user">"Hey KhaOS, bugün hava nasıl?" diyerek konuşmaya başla.</span>
+            </div>
+            <div class="dialogue-row bot">
+              <span class="dialogue-tag">KHAOS</span>
+              <span class="dialogue-text" id="home-last-reply">Hazırım, dinliyorum.</span>
+            </div>
+          </div>
+
+          <form class="home-ask-pill" id="home-ask-form" onsubmit="return handleAskSubmit(event, 'home-ask-input')">
+            <input
+              type="text"
+              id="home-ask-input"
+              placeholder="KhaOS'a yaz: Bugün hava nasıl? • Yarın yağmur var mı? • Spotify aç..."
+              autocomplete="off"
+            />
+            <button type="submit" class="btn-send">Gönder</button>
+          </form>
+
+          <div class="home-chips">
+            <button type="button" class="home-chip" onclick="submitTextCommand('Bugün hava nasıl?')">Bugün hava nasıl?</button>
+            <button type="button" class="home-chip" onclick="submitTextCommand('Yarın hava nasıl olacak?')">Yarın hava nasıl olacak?</button>
+            <button type="button" class="home-chip" onclick="submitTextCommand('Günlük özetimi ve brifingimi ver')">Günlük brifing</button>
+            <button type="button" class="home-chip" onclick="triggerVisionAnalyze()">Ekranı analiz et</button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- ================================================================
+         VIEW 2: FULL CONTROL CENTER (Settings, Hardware, Memory, Logs)
+         ================================================================ -->
+    <div id="view-control" class="control-shell hidden">
     <!-- Top Studio Header -->
     <header class="topbar">
       <div class="brand-area">
@@ -27,6 +162,10 @@
       </div>
 
       <div class="mode-pills" role="group" aria-label="Çalışma Modları">
+        <button class="mode-pill nav-home-pill" id="btn-back-home" onclick="setAppView('home')" title="Sade JARVIS Ana Sayfasına Dön">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          <span>Ana Sayfa</span>
+        </button>
         <button class="mode-pill" id="btn-mode-active" onclick="sendServiceAction('start')">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           <span>Aktif Mod</span>
@@ -508,6 +647,11 @@
                 </div>
               </div>
 
+              <div class="field-group">
+                <label class="field-label" for="set-weather-city">Hava Durumu Şehri (Varsayılan)</label>
+                <input type="text" id="set-weather-city" placeholder="İstanbul" maxlength="60" />
+              </div>
+
               <label class="toggle-row">
                 <input type="checkbox" id="set-memory-enabled" checked />
                 <span>Otomatik SQLite FTS5 Epizodik Hafıza aktif olsun</span>
@@ -637,6 +781,7 @@
           </div>
         </section>
       </main>
+    </div>
     </div>
   </div>
 

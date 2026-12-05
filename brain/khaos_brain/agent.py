@@ -10,8 +10,9 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any, Protocol
 
-from khaos_brain.config import BrainSettings
+from khaos_brain.config import BrainSettings, get_brain_config_path
 from khaos_brain.integrations.google_workspace import GoogleWorkspaceClient
+from khaos_brain.integrations.weather import WeatherClient
 from khaos_brain.llm.base import Conversation, LLMError, LLMProvider, LLMUnavailableError, ToolCall
 from khaos_brain.memory import MemoryStore
 from khaos_brain.tools import ToolSpec, build_tool_specs, decode_name, encode_name
@@ -35,6 +36,7 @@ SYSTEM_PROMPT = (
     "Ekranda ne olduğunu görmek, hata okumak veya görseli yorumlamak için vision__analyze_screen(question=...) kullan. "
     "Kalıcı not/görev/bilgi kaydetmek için memory__save; geçmiş konuşmaları, 'dün ne yapmıştık?' gibi önceki işlemleri veya notları hatırlamak için memory__search / memory__recent kullan (gerekirse hatırladığın bilgiye göre uygulama/araç da çalıştır). "
     "Mail özeti için google__mail_summary, takvim için google__calendar_today, günlük özet/sabah brifingi için google__daily_briefing kullan. "
+    "Hava durumu soruları için ('bugün hava nasıl', 'yarın hava nasıl olacak', 'kaç derece', 'yağmur var mı') kesinlikle weather__get aracını kullan ve kısa net Türkçe yanıtla. "
     "Müzik/video durdurmak, duraklatmak veya devam ettirmek için media__stop veya media__play_pause aracını çağır; asla araç adını düz metin olarak yazma. "
     "Uygun araç yoksa veya komut anlaşılmadıysa asla başka uygulama açma ya da sonuç uydurma; kısaca bunu yapamayacağını veya tekrar etmesini söyle. "
     "Kullanıcı bir işlem istediğinde (ör. WhatsApp mesajı gönderme, bilgisayarı kapatma/uykuya alma) asla kendin metinle onay isteme veya ne yapacağını anlatma; her zaman doğrudan ilgili aracı çağır, onay akışını sistem otomatik yönetir. "
@@ -454,6 +456,12 @@ def _summarize_tool_results_fallback(last_tool_results: list[tuple[ToolCall, dic
     if action == "whatsapp.contacts_list":
         cnt = data.get("count", len(data.get("contacts") or []))
         return f"Rehberde {cnt} kişi var."
+    if action == "weather.get":
+        req_day = str(data.get("requested_day") or "today").lower()
+        if req_day == "tomorrow" and data.get("summary_tomorrow"):
+            return str(data["summary_tomorrow"])
+        if data.get("summary_today"):
+            return str(data["summary_today"])
     return "İşlem tamamlandı."
 
 
@@ -803,6 +811,24 @@ def _brain_native_specs(*, include_vision: bool = True) -> list[ToolSpec]:
             },
             dangerous=False,
         ),
+        ToolSpec(
+            action_name="weather.get",
+            name_encoded=encode_name("weather.get"),
+            description="Get live weather and multi-day Turkish forecast (today, tomorrow, week) for a city or default location.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "city": {"type": "string", "description": "City name (optional; uses configured city when omitted)."},
+                    "day": {
+                        "type": "string",
+                        "enum": ["today", "tomorrow", "week"],
+                        "description": "Forecast target: today, tomorrow, or week (default today).",
+                    },
+                    "days": {"type": "integer", "description": "Number of forecast days 2-7 (default 3)."},
+                },
+            },
+            dangerous=False,
+        ),
     ]
     if include_vision:
         specs.append(
@@ -836,6 +862,7 @@ _BRAIN_NATIVE_ACTION_NAMES = frozenset(
         "google.mail_summary",
         "google.calendar_today",
         "google.daily_briefing",
+        "weather.get",
     }
 )
 _EXTENDED_REPLY_ACTIONS = frozenset(
@@ -846,6 +873,7 @@ _EXTENDED_REPLY_ACTIONS = frozenset(
         "google.mail_summary",
         "google.calendar_today",
         "google.daily_briefing",
+        "weather.get",
     }
 )
 
@@ -861,12 +889,14 @@ class Agent:
         *,
         memory: MemoryStore | None = None,
         google: GoogleWorkspaceClient | None = None,
+        weather: WeatherClient | None = None,
     ) -> None:
         self._core = core
         self._provider = provider
         self._settings = settings
         self._memory = memory if memory is not None else (MemoryStore() if settings.memory_enabled else None)
         self._google = google if google is not None else GoogleWorkspaceClient()
+        self._weather = weather if weather is not None else WeatherClient(default_city=settings.weather_city)
         self._specs_by_encoded: dict[str, ToolSpec] = {}
         self._conversation: Conversation | None = None
         self._pending: PendingConfirmation | None = None
@@ -911,6 +941,19 @@ class Agent:
         self._specs_by_encoded = {spec.name_encoded: spec for spec in specs}
         self._conversation = self._provider.new_conversation(SYSTEM_PROMPT, specs)
         logger.info("Agent initialized with %d tools", len(specs))
+
+    def _resolve_weather_city(self) -> str:
+        """Read latest configured weather_city from brain.json so HUD city changes apply live."""
+        try:
+            cfg_path = get_brain_config_path()
+            if cfg_path.is_file():
+                raw = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+                city_val = str(raw.get("weather_city") or "").strip()
+                if city_val:
+                    return city_val
+        except Exception:
+            pass
+        return self._settings.weather_city
 
     def _record_episode_safe(
         self,
@@ -1008,14 +1051,43 @@ class Agent:
             cal = await self._google.list_calendar_events(days=days)
             mail = await self._google.list_messages(limit=6, unread_only=True)
             tasks = self._memory.list_open_tasks_and_notes(limit=8) if self._memory is not None else []
+            weather_info: dict[str, Any] | None = None
+            try:
+                weather_info = await self._weather.get_forecast(city=self._resolve_weather_city(), days=2)
+            except Exception as exc:
+                logger.debug("Briefing weather fetch skipped: %s", exc)
             return {
                 "ok": True,
                 "data": {
                     "calendar": cal,
                     "mail": mail,
                     "open_notes_and_tasks": tasks,
+                    "weather": weather_info,
                 },
             }
+
+        if action_name == "weather.get":
+            city_arg = str(args.get("city") or "").strip() or self._resolve_weather_city()
+            day_arg = str(args.get("day") or "today").strip().lower()
+            if day_arg not in {"today", "tomorrow", "week"}:
+                day_arg = "today"
+            try:
+                req_days = 5 if day_arg == "week" else max(2, int(args.get("days") or 3))
+            except (TypeError, ValueError):
+                req_days = 3
+            try:
+                forecast = await self._weather.get_forecast(city=city_arg, days=req_days)
+            except Exception as exc:
+                detail = str(exc).strip() or exc.__class__.__name__
+                logger.warning("Weather fetch failed for city=%r: %s", city_arg, detail)
+                return {
+                    "ok": False,
+                    "error": {
+                        "code": "weather_unavailable",
+                        "message": f"Hava durumu şu an alınamadı: {detail}",
+                    },
+                }
+            return {"ok": True, "data": {**forecast, "requested_day": day_arg}}
 
         return {"ok": False, "error": {"code": "unknown_action", "message": f"Unknown Brain action: {action_name}"}}
 

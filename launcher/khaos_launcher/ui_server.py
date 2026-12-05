@@ -36,6 +36,7 @@ from khaos_launcher.telemetry import (
     read_brain_config,
     read_core_config,
 )
+from khaos_launcher.weather import WeatherService
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,7 @@ _BRAIN_ALLOWED_FIELDS = (
     "language",
     "stt_model",
     "silence_ms",
+    "weather_city",
 )
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _VOICE_ID_RE = re.compile(r"^[a-z]{2,3}-[A-Z]{2}-[A-Za-z0-9]+$")
@@ -242,6 +244,7 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                         "language": str(raw.get("language") or "tr"),
                         "stt_model": str(raw.get("stt_model") or "large-v3-turbo"),
                         "silence_ms": int(raw.get("silence_ms") or 850),
+                        "weather_city": str(raw.get("weather_city") or "İstanbul"),
                         "gemini_key_configured": bool(key_val),
                         "gemini_key_length": len(key_val),
                         "groq_key_configured": bool(groq_val),
@@ -253,6 +256,14 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/voices":
                 self._send_json(200, {"voices": list(_TTS_VOICES)})
+                return
+            if path == "/api/weather":
+                qs = urllib.parse.parse_qs(parsed.query)
+                raw_cfg = read_brain_config()
+                city = (qs.get("city") or [""])[0].strip() or str(raw_cfg.get("weather_city") or "İstanbul")
+                force = (qs.get("refresh") or ["0"])[0] in {"1", "true", "yes"}
+                data = self._ui.weather.get_weather(city, days=3, force_refresh=force)
+                self._send_json(200 if data.get("ok") else 503, data)
                 return
             if path == "/api/memory":
                 qs = urllib.parse.parse_qs(parsed.query)
@@ -374,6 +385,23 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                 timeout_s=6.0,
             )
             self._send_json(code, res)
+            return
+
+        if self.path == "/api/weather/city":
+            city = str(body.get("city") or "").strip()
+            if not city or len(city) > 60:
+                self._send_json(400, {"ok": False, "error": "Geçerli bir şehir adı girin (1-60 karakter)."})
+                return
+            cfg_path = get_config_dir() / "brain.json"
+            existing = read_brain_config()
+            existing["weather_city"] = city
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            cfg_path.write_text(
+                json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            weather_data = self._ui.weather.get_weather(city, days=3, force_refresh=True)
+            self._send_json(200, {"ok": True, "city": city, "weather": weather_data})
             return
 
         if self.path == "/api/brain_settings":
@@ -549,11 +577,13 @@ class LocalUIServer:
         *,
         collector: TelemetryCollector | None = None,
         ui_dir: Path | None = None,
+        weather: WeatherService | None = None,
     ) -> None:
         self.manager = manager
         self.startup_target = startup_target
         self.collector = collector or TelemetryCollector()
         self.ui_dir = ui_dir or resolve_ui_dir()
+        self.weather = weather or WeatherService()
         self.ui_token = secrets.token_urlsafe(24)
         self._httpd: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None

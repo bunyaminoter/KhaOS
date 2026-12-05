@@ -2,8 +2,10 @@ const UI_TOKEN =
   document.querySelector('meta[name="khaos-ui-token"]')?.getAttribute('content') || '';
 
 const appState = {
+  view: 'home',
   activeTab: 'dashboard',
   snapshot: null,
+  weather: null,
   voice: {
     phase: 'idle',
     detail: 'Başlatılıyor...',
@@ -73,8 +75,40 @@ function showToast(msg) {
   showToast._timer = setTimeout(() => el.classList.add('hidden'), 3200);
 }
 
+function setAppView(view) {
+  appState.view = view === 'control' ? 'control' : 'home';
+  const shell = document.getElementById('app-shell');
+  if (shell) shell.dataset.view = appState.view;
+
+  const homeEl = document.getElementById('view-home');
+  const ctrlEl = document.getElementById('view-control');
+  if (homeEl) {
+    homeEl.classList.toggle('hidden', appState.view !== 'home');
+    homeEl.classList.toggle('active', appState.view === 'home');
+  }
+  if (ctrlEl) {
+    ctrlEl.classList.toggle('hidden', appState.view !== 'control');
+    ctrlEl.classList.toggle('active', appState.view === 'control');
+  }
+
+  if (appState.view === 'control') {
+    if (appState.activeTab === 'logs') refreshLogs();
+    if (appState.activeTab === 'devices') refreshConfigAndDevices();
+    if (appState.activeTab === 'memory') refreshMemory();
+    if (appState.activeTab === 'settings') refreshBrainSettings();
+  }
+}
+
+function toggleHomeServiceMode() {
+  const isStopped = appState.snapshot?.service_state === 'stopped';
+  sendServiceAction(isStopped ? 'start' : 'stop');
+}
+
 function switchTab(tab) {
   appState.activeTab = tab;
+  if (appState.view !== 'control') {
+    setAppView('control');
+  }
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === tab);
   });
@@ -109,13 +143,34 @@ function renderVoiceState() {
   document.getElementById('phase-detail').textContent = v.detail || 'Hazır';
   document.getElementById('rail-phase-text').textContent = meta.badge;
 
+  const hPill = document.getElementById('home-phase-pill');
+  if (hPill) {
+    hPill.textContent = meta.badge;
+    hPill.className = `phase-pill ${phase}`;
+  }
+  const hDetail = document.getElementById('home-voice-detail');
+  if (hDetail) {
+    hDetail.textContent = v.detail || '"Hey KhaOS" bekleniyor...';
+  }
+
   const confirmBar = document.getElementById('confirm-bar');
+  const hConfirmBar = document.getElementById('home-confirm-bar');
   if (v.pending_confirmation) {
     document.getElementById('confirm-text').textContent = v.pending_confirmation;
     confirmBar.classList.remove('hidden');
+    if (hConfirmBar) {
+      document.getElementById('home-confirm-text').textContent = v.pending_confirmation;
+      hConfirmBar.classList.remove('hidden');
+    }
   } else {
     confirmBar.classList.add('hidden');
+    if (hConfirmBar) hConfirmBar.classList.add('hidden');
   }
+
+  const hLastUser = document.getElementById('home-last-user');
+  const hLastReply = document.getElementById('home-last-reply');
+  if (hLastUser && v.last_user_text) hLastUser.textContent = v.last_user_text;
+  if (hLastReply && v.last_reply_text) hLastReply.textContent = v.last_reply_text;
 
   const events = Array.isArray(v.events) ? v.events : [];
   const dashTurns = document.getElementById('dashboard-live-turns');
@@ -170,6 +225,15 @@ function renderSnapshot(snap) {
   // Header & Mode Pills
   const dot = document.getElementById('header-dot');
   dot.className = `brand-dot ${snap.service_state}`;
+  const hDot = document.getElementById('home-status-dot');
+  if (hDot) hDot.className = `brand-dot ${snap.service_state}`;
+  const hModeBtn = document.getElementById('home-btn-mode');
+  const hModeLbl = document.getElementById('home-mode-label');
+  if (hModeBtn && hModeLbl) {
+    const isStopped = snap.service_state === 'stopped';
+    hModeBtn.classList.toggle('game-mode', isStopped);
+    hModeLbl.textContent = isStopped ? 'Oyun Modu' : 'Aktif Mod';
+  }
   document.getElementById('btn-mode-active').classList.toggle('active-amber', snap.service_state === 'running');
   document.getElementById('btn-mode-game').classList.toggle('active-cyan', snap.service_state === 'stopped');
 
@@ -369,10 +433,18 @@ async function sendServiceAction(action) {
 async function submitTextCommand(text) {
   const clean = (text || '').trim();
   if (!clean) return;
+  const hLastUser = document.getElementById('home-last-user');
+  const hLastReply = document.getElementById('home-last-reply');
+  if (hLastUser) hLastUser.textContent = clean;
+  if (hLastReply) hLastReply.textContent = 'Düşünüyorum...';
   showToast(`Gönderildi: ${clean}`);
   const { status, data } = await apiPost('/api/action/ask', { text: clean });
   if (status >= 400 || data.ok === false) {
-    showToast(data.error || 'Brain kapalı veya erişilemiyor.');
+    const errTxt = data.error || 'Brain kapalı veya erişilemiyor.';
+    if (hLastReply) hLastReply.textContent = errTxt;
+    showToast(errTxt);
+  } else if (data.reply && hLastReply) {
+    hLastReply.textContent = data.reply;
   }
   await pollVoiceFast();
   if (appState.activeTab === 'memory') refreshMemory();
@@ -525,6 +597,8 @@ async function refreshBrainSettings() {
   document.getElementById('set-language').value = s.language || 'tr';
   document.getElementById('set-stt-model').value = s.stt_model || 'large-v3-turbo';
   document.getElementById('set-silence-ms').value = String(s.silence_ms || 850);
+  const wCityEl = document.getElementById('set-weather-city');
+  if (wCityEl) wCityEl.value = s.weather_city || 'İstanbul';
   document.getElementById('set-memory-enabled').checked = Boolean(s.memory_enabled);
 
   const keyBadge = document.getElementById('settings-key-badge');
@@ -558,6 +632,7 @@ async function saveBrainSettings(restartAfter) {
     language: document.getElementById('set-language').value,
     stt_model: document.getElementById('set-stt-model').value,
     silence_ms: parseInt(document.getElementById('set-silence-ms').value, 10) || 850,
+    weather_city: (document.getElementById('set-weather-city')?.value || '').trim() || 'İstanbul',
     memory_enabled: document.getElementById('set-memory-enabled').checked,
     restart: Boolean(restartAfter),
   };
@@ -578,6 +653,7 @@ async function saveBrainSettings(restartAfter) {
         : 'Ayarlar brain.json dosyasına kaydedildi'
     );
     refreshBrainSettings();
+    refreshWeather(true);
     setTimeout(pollSnapshot, 900);
   } else {
     showToast(data.error || 'Ayarlar kaydedilemedi');
@@ -785,9 +861,285 @@ function drawBackgroundContours() {
   }
 }
 
+/* ============================================================================
+   Live Clock, Real-Time Weather Widget & 60 FPS JARVIS Home Orb
+   ============================================================================ */
+
+const _TR_MONTHS = [
+  'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
+  'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
+];
+const _TR_DAYS = [
+  'Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi',
+];
+
+function updateHomeClock() {
+  const now = new Date();
+  const h = now.getHours();
+  const greeting =
+    h >= 5 && h < 12 ? 'Günaydın' :
+    h >= 12 && h < 18 ? 'İyi günler' :
+    h >= 18 && h < 23 ? 'İyi akşamlar' :
+    'İyi geceler';
+
+  const gEl = document.getElementById('home-greeting');
+  const cEl = document.getElementById('home-clock');
+  const dEl = document.getElementById('home-date');
+  if (gEl) gEl.textContent = greeting;
+  if (cEl) {
+    const hh = String(h).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    cEl.textContent = `${hh}:${mm}`;
+  }
+  if (dEl) {
+    dEl.textContent = `${now.getDate()} ${_TR_MONTHS[now.getMonth()]} ${_TR_DAYS[now.getDay()]}`;
+  }
+}
+
+function weatherIconSvg(iconKey) {
+  switch (iconKey) {
+    case 'sun':
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+    case 'moon':
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
+    case 'partly':
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2M4.93 4.93l1.41 1.41M20 12h2M19.07 4.93l-1.41 1.41M15.95 11.65a4 4 0 0 0-5.9-3.65"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/></svg>';
+    case 'rain':
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M8 19v2M12 19v2M16 19v2"/></svg>';
+    case 'snow':
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="#e0f2fe" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M8 19h.01M12 19h.01M16 19h.01M10 21h.01M14 21h.01"/></svg>';
+    case 'storm':
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="#94a3b8" d="M6 16.3A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 .5 8.9"/><path d="M13 12l-3 5h4l-2 5"/></svg>';
+    case 'fog':
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h16M4 18h12M6 10a6 6 0 0 1 11.7-1.7"/></svg>';
+    default:
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z"/></svg>';
+  }
+}
+
+function renderWeather(data) {
+  appState.weather = data;
+  const cityEl = document.getElementById('weather-city-label');
+  const tempEl = document.getElementById('weather-temp');
+  const condEl = document.getElementById('weather-cond');
+  const iconBox = document.getElementById('weather-icon-box');
+  const feelsEl = document.getElementById('weather-feels');
+  const humEl = document.getElementById('weather-humidity');
+  const windEl = document.getElementById('weather-wind');
+  const precipEl = document.getElementById('weather-precip');
+  const fRow = document.getElementById('weather-forecast-row');
+
+  if (!data || !data.ok) {
+    if (cityEl && data?.city) cityEl.textContent = data.city;
+    if (condEl) condEl.textContent = data?.error || 'Bağlantı bekleniyor...';
+    if (iconBox) iconBox.innerHTML = weatherIconSvg('cloud');
+    return;
+  }
+
+  const cur = data.current || {};
+  const daily = Array.isArray(data.daily) ? data.daily : [];
+  if (cityEl) cityEl.textContent = data.city || 'İstanbul';
+  if (tempEl) tempEl.textContent = `${Math.round(cur.temp_c ?? 0)}°`;
+  if (condEl) condEl.textContent = cur.condition || '';
+  if (iconBox) iconBox.innerHTML = weatherIconSvg(cur.icon || 'cloud');
+
+  if (feelsEl) feelsEl.textContent = `Hissedilen ${Math.round(cur.feels_like_c ?? cur.temp_c ?? 0)}°`;
+  if (humEl) humEl.textContent = `Nem %${cur.humidity ?? 0}`;
+  if (windEl) windEl.textContent = `Rüzgar ${cur.wind_kmh ?? 0} km/s`;
+  const todayRain = daily[0]?.precip_prob ?? 0;
+  if (precipEl) precipEl.textContent = `Yağış %${todayRain}`;
+
+  if (fRow && daily.length > 0) {
+    fRow.innerHTML = '';
+    for (const day of daily.slice(0, 3)) {
+      const cell = document.createElement('div');
+      cell.className = 'forecast-item';
+
+      const dLbl = document.createElement('span');
+      dLbl.className = 'f-day';
+      dLbl.textContent = day.day_label || '';
+
+      const ico = document.createElement('span');
+      ico.className = 'f-ico';
+      ico.innerHTML = weatherIconSvg(day.icon || 'cloud');
+
+      const tVal = document.createElement('span');
+      tVal.className = 'f-val';
+      const mn = day.temp_min_c != null ? Math.round(day.temp_min_c) : '--';
+      const mx = day.temp_max_c != null ? Math.round(day.temp_max_c) : '--';
+      tVal.textContent = `${mn}° / ${mx}°`;
+
+      const rVal = document.createElement('span');
+      rVal.className = 'f-rain';
+      rVal.textContent = `%${day.precip_prob ?? 0} yağış`;
+
+      cell.append(dLbl, ico, tVal, rVal);
+      fRow.appendChild(cell);
+    }
+  }
+}
+
+async function refreshWeather(forceRefresh = false) {
+  try {
+    const url = forceRefresh ? '/api/weather?refresh=1' : '/api/weather';
+    const data = await apiGet(url);
+    renderWeather(data);
+  } catch (_) {}
+}
+
+function toggleCityEditor() {
+  const form = document.getElementById('weather-city-form');
+  const inp = document.getElementById('weather-city-input');
+  if (!form) return;
+  const opening = form.classList.contains('hidden');
+  form.classList.toggle('hidden');
+  if (opening && inp) {
+    inp.value = appState.weather?.city || document.getElementById('weather-city-label')?.textContent || '';
+    inp.focus();
+    inp.select();
+  }
+}
+
+async function submitWeatherCity(event) {
+  event.preventDefault();
+  const inp = document.getElementById('weather-city-input');
+  const city = (inp?.value || '').trim();
+  if (!city) return false;
+  const { status, data } = await apiPost('/api/weather/city', { city });
+  if (status === 200 && data.ok) {
+    document.getElementById('weather-city-form')?.classList.add('hidden');
+    if (data.weather) renderWeather(data.weather);
+    const setCity = document.getElementById('set-weather-city');
+    if (setCity) setCity.value = data.city;
+    showToast(`Hava durumu şehri güncellendi: ${data.city}`);
+  } else {
+    showToast(data?.error || 'Şehir güncellenemedi');
+  }
+  return false;
+}
+
+function drawHomeOrb(nowMs) {
+  const canvas = document.getElementById('home-orb-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cssSize = canvas.clientWidth || 310;
+  const targetPx = Math.round(cssSize * dpr);
+  if (canvas.width !== targetPx || canvas.height !== targetPx) {
+    canvas.width = targetPx;
+    canvas.height = targetPx;
+  }
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, cssSize, cssSize);
+
+  const cx = cssSize / 2;
+  const cy = cssSize / 2;
+  const t = nowMs * 0.001;
+  const svcState = appState.snapshot?.service_state || 'starting';
+  const v = appState.voice || {};
+  const phase = svcState === 'stopped' ? 'stopped' : (v.phase || 'idle');
+  const meta = PHASE_LABELS[phase] || PHASE_LABELS.idle;
+
+  const targetLevel =
+    phase === 'wake' ? Math.max(0.62, v.audio_level || 0) :
+    phase === 'speaking' ? (0.48 + 0.34 * Math.abs(Math.sin(t * 7.2))) :
+    phase === 'thinking' ? 0.38 :
+    phase === 'listening' ? Math.max(0.32, v.audio_level || 0) :
+    (v.audio_level || 0.04);
+  appState.smoothLevel += (targetLevel - appState.smoothLevel) * 0.18;
+
+  const coreR = cssSize * 0.24;
+  const glowR = coreR + 58 + appState.smoothLevel * 18;
+  const halo = ctx.createRadialGradient(cx, cy, coreR * 0.3, cx, cy, glowR);
+  halo.addColorStop(0, `${meta.color}48`);
+  halo.addColorStop(0.55, `${meta.color}16`);
+  halo.addColorStop(1, 'transparent');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer fine tick dial (JARVIS HUD aesthetic)
+  const dialR = coreR + 40;
+  for (let i = 0; i < 60; i++) {
+    const a = (i / 60) * Math.PI * 2 + t * 0.06;
+    const major = i % 5 === 0;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (dialR - (major ? 6 : 3)), cy + Math.sin(a) * (dialR - (major ? 6 : 3)));
+    ctx.lineTo(cx + Math.cos(a) * dialR, cy + Math.sin(a) * dialR);
+    ctx.strokeStyle = major ? 'rgba(186, 230, 253, 0.36)' : 'rgba(255, 255, 255, 0.12)';
+    ctx.lineWidth = major ? 1.5 : 1;
+    ctx.stroke();
+  }
+
+  // Audio-reactive radial spectrum rays
+  const bars = 64;
+  for (let i = 0; i < bars; i++) {
+    const ang = (i / bars) * Math.PI * 2 + (phase === 'thinking' ? t * 2.1 : t * 0.22);
+    const wv = 0.5 + 0.5 * Math.sin(i * 0.65 - t * 6.0);
+    const len = 3 + appState.smoothLevel * 22 * wv + Math.sin(t * 2.2 + i * 0.3) * 2;
+    const r1 = coreR + 10;
+    const r2 = r1 + len;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+    ctx.lineTo(cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2);
+    ctx.strokeStyle = i % 3 === 0 ? '#6366F1' : meta.color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Concentric segmented Arc-Reactor rings
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(cx, cy, coreR - 2, t * 0.9, t * 0.9 + Math.PI * 1.15);
+  ctx.strokeStyle = meta.color;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, coreR - 10, -t * 1.35, -t * 1.35 + Math.PI * 0.95);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  if (phase === 'wake' || phase === 'listening' || phase === 'speaking') {
+    for (let w = 0; w < 2; w++) {
+      const p = (t * 0.85 + w * 0.5) % 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR + p * 46, 0, Math.PI * 2);
+      ctx.strokeStyle = `${meta.color}${Math.round((1 - p) * 145).toString(16).padStart(2, '0')}`;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+  }
+
+  // Center obsidian glass core
+  ctx.beginPath();
+  ctx.arc(cx, cy, coreR - 16, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(7, 9, 15, 0.94)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#F8FAFC';
+  ctx.textAlign = 'center';
+  ctx.font = '700 17px Segoe UI';
+  ctx.fillText(meta.core, cx, cy + 3);
+  ctx.fillStyle = meta.color;
+  ctx.font = '600 9.5px Segoe UI';
+  ctx.fillText(v.stt_device ? `SES • ${String(v.stt_device).toUpperCase()}` : 'SES ÇEKİRDEĞİ', cx, cy + 21);
+  ctx.restore();
+}
+
 function drawHudFrame(nowMs) {
+  if (appState.view === 'home') {
+    drawHomeOrb(nowMs);
+  }
   const canvas = document.getElementById('hud-canvas');
-  if (canvas && appState.activeTab === 'dashboard') {
+  if (canvas && appState.view === 'control' && appState.activeTab === 'dashboard') {
     const ctx = canvas.getContext('2d');
     const W = canvas.width;
     const H = canvas.height;
@@ -972,8 +1324,12 @@ drawBackgroundContours();
 requestAnimationFrame(drawHudFrame);
 
 pollSnapshot();
+updateHomeClock();
+refreshWeather(false);
+setInterval(updateHomeClock, 1000);
+setInterval(() => refreshWeather(false), 600000);
 setInterval(pollSnapshot, 1800);
 setInterval(pollVoiceFast, 220);
 setInterval(() => {
-  if (appState.activeTab === 'logs') refreshLogs();
+  if (appState.view === 'control' && appState.activeTab === 'logs') refreshLogs();
 }, 2500);

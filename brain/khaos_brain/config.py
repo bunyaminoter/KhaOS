@@ -114,11 +114,12 @@ class BrainSettings(BaseModel):
     stt_beam_size: int = 5
     stt_command_prompt: str = (
         "WhatsApp'tan mesaj gönder, Google'da ara, araştır, YouTube'da şarkı aç, müziği durdur, "
-        "uygulamayı kapat, sekmesini kapat, sesi ayarla. "
+        "uygulamayı kapat, sekmesini kapat, sesi ayarla, hava nasıl, yarın hava durumu. "
         "WhatsApp, YouTube, Discord, Spotify, Steam, Chrome, Opera, Edge, "
         "VS Code, Visual Studio, Instagram, Twitter, Valorant, Riot, Epic Games, Wikipedia, Google, VLC, Terminal, "
         "Paint, Word, Excel, KhaOS."
     )
+    weather_city: str = "İstanbul"
     language: str = "tr"  # "tr" or "auto" for automatic bilingual detection
     wake_mode: Literal["whisper", "openwakeword"] = "whisper"
     wake_phrases: list[str] = Field(default_factory=default_wake_phrases)

@@ -320,11 +320,13 @@ def test_local_ui_server_auth_snapshot_and_logs(tmp_path: Path, monkeypatch) -> 
             data = json.loads(resp.read().decode("utf-8"))
             assert data["error_count"] == 1
 
-        # Index page injects UI token
+        # Index page injects UI token & separated Home HUD + Control Center views
         with urllib.request.urlopen(srv.index_url, timeout=3.0) as html_resp:
             html = html_resp.read().decode("utf-8")
             assert srv.ui_token in html
             assert "KhaOS Control Center" in html
+            assert 'id="view-home"' in html
+            assert 'id="view-control"' in html
     finally:
         srv.stop()
 
@@ -490,5 +492,88 @@ def test_local_ui_server_brain_settings_memory_and_core_allowlist(tmp_path: Path
             raise AssertionError("Expected 400 HTTPError")
         except urllib.error.HTTPError as exc:
             assert exc.code == 400
+    finally:
+        srv.stop()
+
+
+def test_local_ui_server_weather_and_city_update(tmp_path: Path, monkeypatch) -> None:
+    import json
+    import urllib.request
+
+    from khaos_launcher.ui_server import LocalUIServer
+    from khaos_launcher.weather import WeatherService
+
+    repo = _make_fake_repo(tmp_path / "repo")
+    cfg_dir = tmp_path / "cfg"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    secret_key = "fake-gemini-key-keep-me"
+    (cfg_dir / "brain.json").write_text(
+        json.dumps({"provider": "groq", "gemini_api_key": secret_key, "weather_city": "İstanbul"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("KHAOS_CONFIG_DIR", str(cfg_dir))
+
+    fetch_calls: list[str] = []
+
+    def fake_fetch(url: str):
+        fetch_calls.append(url)
+        return {
+            "current": {
+                "temperature_2m": 8.4,
+                "apparent_temperature": 6.2,
+                "relative_humidity_2m": 74,
+                "wind_speed_10m": 15.0,
+                "weather_code": 61,
+                "is_day": 1,
+            },
+            "daily": {
+                "time": ["2026-12-05", "2026-12-06", "2026-12-07"],
+                "weather_code": [61, 80, 1],
+                "temperature_2m_max": [9.0, 8.0, 11.0],
+                "temperature_2m_min": [5.0, 4.0, 6.0],
+                "precipitation_probability_max": [80, 65, 10],
+            },
+        }
+
+    mgr = ServiceManager(
+        repo,
+        http_ok_fn=lambda url: False,
+        unload_fn=lambda url, model: True,
+        brain_startup_check_s=0.0,
+    )
+    srv = LocalUIServer(mgr, repo / "KhaOS.exe", weather=WeatherService(fetch_json_fn=fake_fetch))
+    srv.start()
+    try:
+        headers = {"X-UI-Token": srv.ui_token, "Content-Type": "application/json"}
+        req_get = urllib.request.Request(f"{srv.index_url}api/weather", headers=headers)
+        with urllib.request.urlopen(req_get, timeout=3.0) as resp:
+            w = json.loads(resp.read().decode("utf-8"))
+            assert w["ok"] is True
+            assert w["city"] == "İstanbul"
+            assert w["current"]["condition"] == "Yağmurlu"
+            assert len(w["daily"]) == 3
+
+        # Cached second call should not hit fake_fetch again
+        with urllib.request.urlopen(req_get, timeout=3.0) as resp:
+            w2 = json.loads(resp.read().decode("utf-8"))
+            assert w2["ok"] is True
+        assert len(fetch_calls) == 1
+
+        # Changing city saves weather_city into brain.json without touching secret keys
+        req_city = urllib.request.Request(
+            f"{srv.index_url}api/weather/city",
+            data=json.dumps({"city": "Ankara"}).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_city, timeout=3.0) as resp:
+            cres = json.loads(resp.read().decode("utf-8"))
+            assert cres["ok"] is True
+            assert cres["city"] == "Ankara"
+            assert cres["weather"]["city"] == "Ankara"
+
+        saved = json.loads((cfg_dir / "brain.json").read_text(encoding="utf-8"))
+        assert saved["weather_city"] == "Ankara"
+        assert saved["gemini_api_key"] == secret_key
     finally:
         srv.stop()

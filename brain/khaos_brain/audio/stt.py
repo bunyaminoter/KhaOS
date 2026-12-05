@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 CONFIRM_PROMPT = "Evet, onaylıyorum, onayla, tamam, olur, hayır, iptal, vazgeç."
 CONFIRM_HOTWORDS = "evet onaylıyorum onayla tamam olur hayır iptal vazgeç"
 WAKE_PROMPT = (
-    "Hey Kaos, Kaos. Merhaba, nasılsın, WhatsApp aç, Spotify aç, "
+    "Hey Kaos, Kaos. Merhaba, nasılsın, hava nasıl, yarın hava, WhatsApp aç, Spotify aç, "
     "YouTube'da aç, Visual Studio aç, Chrome aç, Google'da araştır, sesi yüzde."
 )
 WAKE_HOTWORDS = "Hey KhaOS, Hey Kaos"
