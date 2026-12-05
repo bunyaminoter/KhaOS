@@ -327,6 +327,18 @@ def test_local_ui_server_auth_snapshot_and_logs(tmp_path: Path, monkeypatch) -> 
             assert "KhaOS Control Center" in html
             assert 'id="view-home"' in html
             assert 'id="view-control"' in html
+            assert 'id="hw-subtitle"' not in html
+            for tab_id in (
+                'id="tab-assistant"',
+                'id="tab-memory"',
+                'id="tab-ai"',
+                'id="tab-voice"',
+                'id="tab-integrations"',
+                'id="tab-system"',
+                'id="tab-devices"',
+                'id="tab-logs"',
+            ):
+                assert tab_id in html
     finally:
         srv.stop()
 
@@ -494,6 +506,23 @@ def test_local_ui_server_brain_settings_memory_and_core_allowlist(tmp_path: Path
             assert exc.code == 400
     finally:
         srv.stop()
+
+
+def test_jarvis_khaos_ico_generation(tmp_path: Path) -> None:
+    from PIL import Image
+
+    from khaos_launcher.icon import create_app_logo_image, save_ico
+
+    img = create_app_logo_image(256)
+    assert img.size == (256, 256)
+    assert img.mode == "RGBA"
+    assert img.getbbox() is not None
+
+    ico_path = save_ico(tmp_path / "khaos.ico")
+    assert ico_path.is_file()
+    assert ico_path.stat().st_size > 1000
+    with Image.open(ico_path) as ico:
+        assert (256, 256) in (ico.info.get("sizes") or set())
 
 
 def test_local_ui_server_weather_and_city_update(tmp_path: Path, monkeypatch) -> None:

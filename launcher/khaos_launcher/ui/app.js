@@ -3,7 +3,7 @@ const UI_TOKEN =
 
 const appState = {
   view: 'home',
-  activeTab: 'dashboard',
+  activeTab: 'assistant',
   snapshot: null,
   weather: null,
   voice: {
@@ -93,9 +93,13 @@ function setAppView(view) {
 
   if (appState.view === 'control') {
     if (appState.activeTab === 'logs') refreshLogs();
-    if (appState.activeTab === 'devices') refreshConfigAndDevices();
+    if (appState.activeTab === 'devices' || appState.activeTab === 'system') refreshConfigAndDevices();
     if (appState.activeTab === 'memory') refreshMemory();
-    if (appState.activeTab === 'settings') refreshBrainSettings();
+    if (appState.activeTab === 'ai' || appState.activeTab === 'voice') refreshBrainSettings();
+    if (appState.activeTab === 'integrations') {
+      refreshBrainSettings();
+      refreshConfigAndDevices();
+    }
   }
 }
 
@@ -116,9 +120,13 @@ function switchTab(tab) {
     sec.classList.toggle('active', sec.id === `tab-${tab}`);
   });
   if (tab === 'logs') refreshLogs();
-  if (tab === 'devices') refreshConfigAndDevices();
+  if (tab === 'devices' || tab === 'system') refreshConfigAndDevices();
   if (tab === 'memory') refreshMemory();
-  if (tab === 'settings') refreshBrainSettings();
+  if (tab === 'ai' || tab === 'voice') refreshBrainSettings();
+  if (tab === 'integrations') {
+    refreshBrainSettings();
+    refreshConfigAndDevices();
+  }
 }
 
 function formatTime(epochSec) {
@@ -175,7 +183,7 @@ function renderVoiceState() {
   const events = Array.isArray(v.events) ? v.events : [];
   const dashTurns = document.getElementById('dashboard-live-turns');
   const tail = events.slice(-4);
-  if (tail.length > 0) {
+  if (dashTurns && tail.length > 0) {
     dashTurns.innerHTML = '';
     for (const ev of tail) {
       const div = document.createElement('div');
@@ -239,18 +247,22 @@ function renderSnapshot(snap) {
 
   const provider = (svc.llm_provider || 'ollama').toLowerCase();
   const modelName = svc.llm_model || svc.ollama_model || 'gemini-3.5-flash';
-  const llmChip = document.getElementById('header-llm-chip');
-  llmChip.className = `llm-chip ${provider === 'ollama' ? 'ollama' : ''}`;
-  document.getElementById('header-llm-text').textContent =
-    provider === 'groq'
-      ? `Groq LPU • ${modelName}`
-      : provider === 'gemini'
-        ? `Gemini • ${modelName}`
-        : `Ollama • ${modelName}`;
+  const aiBadge = document.getElementById('ai-active-badge');
+  if (aiBadge) {
+    aiBadge.textContent =
+      provider === 'groq'
+        ? `Groq LPU • ${modelName}`
+        : provider === 'gemini'
+          ? `Gemini • ${modelName}`
+          : `Ollama • ${modelName}`;
+    aiBadge.className = `status-pill ${svc.brain_online ? 'ok' : ''}`;
+  }
 
   const gpuTitle = gpu.available ? gpu.name : 'Dahili Grafik';
-  document.getElementById('hw-subtitle').textContent = `${hw.cpu_name || 'CPU'}  •  ${gpuTitle}`;
-  document.getElementById('rail-ip-text').textContent = `LAN: ${net.lan_ip || '--'}`;
+  const sysBanner = document.getElementById('sys-hw-banner');
+  if (sysBanner) {
+    sysBanner.textContent = `${hw.cpu_name || 'CPU'}  •  ${gpuTitle}`;
+  }
 
   // Mini GPU / VRAM / Battery
   document.getElementById('gpu-mini-val').textContent = gpu.available
@@ -1005,9 +1017,23 @@ async function submitWeatherCity(event) {
   const inp = document.getElementById('weather-city-input');
   const city = (inp?.value || '').trim();
   if (!city) return false;
+  await _applyWeatherCity(city);
+  document.getElementById('weather-city-form')?.classList.add('hidden');
+  return false;
+}
+
+async function saveWeatherCityFromSettings(event) {
+  event.preventDefault();
+  const inp = document.getElementById('set-weather-city');
+  const city = (inp?.value || '').trim();
+  if (!city) return false;
+  await _applyWeatherCity(city);
+  return false;
+}
+
+async function _applyWeatherCity(city) {
   const { status, data } = await apiPost('/api/weather/city', { city });
   if (status === 200 && data.ok) {
-    document.getElementById('weather-city-form')?.classList.add('hidden');
     if (data.weather) renderWeather(data.weather);
     const setCity = document.getElementById('set-weather-city');
     if (setCity) setCity.value = data.city;
@@ -1015,7 +1041,6 @@ async function submitWeatherCity(event) {
   } else {
     showToast(data?.error || 'Şehir güncellenemedi');
   }
-  return false;
 }
 
 function drawHomeOrb(nowMs) {
@@ -1130,7 +1155,7 @@ function drawHomeOrb(nowMs) {
   ctx.fillText(meta.core, cx, cy + 3);
   ctx.fillStyle = meta.color;
   ctx.font = '600 9.5px Segoe UI';
-  ctx.fillText(v.stt_device ? `SES • ${String(v.stt_device).toUpperCase()}` : 'SES ÇEKİRDEĞİ', cx, cy + 21);
+  ctx.fillText(svcState === 'stopped' ? 'OYUN MODU' : 'SESLİ ASİSTAN', cx, cy + 21);
   ctx.restore();
 }
 
@@ -1139,7 +1164,7 @@ function drawHudFrame(nowMs) {
     drawHomeOrb(nowMs);
   }
   const canvas = document.getElementById('hud-canvas');
-  if (canvas && appState.view === 'control' && appState.activeTab === 'dashboard') {
+  if (canvas && appState.view === 'control' && appState.activeTab === 'system') {
     const ctx = canvas.getContext('2d');
     const W = canvas.width;
     const H = canvas.height;

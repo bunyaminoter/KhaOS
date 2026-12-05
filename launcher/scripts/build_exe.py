@@ -82,6 +82,12 @@ def main() -> None:
     try:
         shutil.copy2(dist_exe, desktop_exe)
         print(f"Copied EXE to Desktop: {desktop_exe}")
+        if sys.platform == "win32":
+            try:
+                # SHCNE_ASSOCCHANGED (0x08000000) refreshes Explorer's cached EXE icon immediately.
+                ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
+            except Exception:
+                pass
     except PermissionError:
         print(
             f"NOTE: {desktop_exe} is currently running and locked by Windows. "

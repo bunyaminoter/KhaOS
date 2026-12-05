@@ -143,22 +143,17 @@
     </div>
 
     <!-- ================================================================
-         VIEW 2: FULL CONTROL CENTER (Settings, Hardware, Memory, Logs)
+         VIEW 2: FULL CONTROL CENTER (Reorganized into Clear Categories)
          ================================================================ -->
     <div id="view-control" class="control-shell hidden">
-    <!-- Top Studio Header -->
+    <!-- Minimal Clean Studio Header (No hardware clutter) -->
     <header class="topbar">
       <div class="brand-area">
         <div class="brand-emblem">
           <span class="brand-dot" id="header-dot"></span>
           <span class="brand-title">KhaOS</span>
-          <span class="brand-sub">CONTROL CENTER</span>
-          <span class="llm-chip" id="header-llm-chip">
-            <span class="chip-dot"></span>
-            <span id="header-llm-text">LLM</span>
-          </span>
+          <span class="brand-sub">KONTROL MERKEZİ</span>
         </div>
-        <div class="hw-subtitle" id="hw-subtitle">Donanım telemetrisi yükleniyor...</div>
       </div>
 
       <div class="mode-pills" role="group" aria-label="Çalışma Modları">
@@ -182,16 +177,11 @@
     </header>
 
     <div class="workspace">
-      <!-- Left Navigation Rail -->
+      <!-- Left Categorized Navigation Rail -->
       <nav class="nav-rail" aria-label="Ana Menü">
         <div class="nav-group">
-          <button class="nav-item active" data-tab="dashboard" onclick="switchTab('dashboard')">
-            <span class="nav-glow"></span>
-            <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
-            <span class="nav-label">Kontrol Merkezi</span>
-          </button>
-
-          <button class="nav-item" data-tab="assistant" onclick="switchTab('assistant')">
+          <div class="nav-section-label">GENEL</div>
+          <button class="nav-item active" data-tab="assistant" onclick="switchTab('assistant')">
             <span class="nav-glow"></span>
             <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
             <span class="nav-label">Canlı Asistan</span>
@@ -204,16 +194,36 @@
             <span class="nav-count hidden" id="nav-memory-badge">0</span>
           </button>
 
-          <button class="nav-item" data-tab="settings" onclick="switchTab('settings')">
+          <div class="nav-section-label">AYARLAR</div>
+          <button class="nav-item" data-tab="ai" onclick="switchTab('ai')">
             <span class="nav-glow"></span>
-            <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
-            <span class="nav-label">AI &amp; Ayarlar</span>
+            <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M9 2v2M15 20v2M9 20v2M2 15h2M2 9h2M20 15h2M20 9h2"/></svg>
+            <span class="nav-label">Yapay Zekâ</span>
+          </button>
+
+          <button class="nav-item" data-tab="voice" onclick="switchTab('voice')">
+            <span class="nav-glow"></span>
+            <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <span class="nav-label">Ses &amp; Konuşma</span>
+          </button>
+
+          <button class="nav-item" data-tab="integrations" onclick="switchTab('integrations')">
+            <span class="nav-glow"></span>
+            <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span class="nav-label">WhatsApp &amp; Bağlantılar</span>
+          </button>
+
+          <div class="nav-section-label">SİSTEM</div>
+          <button class="nav-item" data-tab="system" onclick="switchTab('system')">
+            <span class="nav-glow"></span>
+            <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span class="nav-label">Sistem &amp; Donanım</span>
           </button>
 
           <button class="nav-item" data-tab="devices" onclick="switchTab('devices')">
             <span class="nav-glow"></span>
-            <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-            <span class="nav-label">Sistem &amp; Cihazlar</span>
+            <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            <span class="nav-label">Telefon &amp; Ağ</span>
           </button>
 
           <button class="nav-item" data-tab="logs" onclick="switchTab('logs')">
@@ -229,185 +239,13 @@
             <span class="pulse-dot"></span>
             <span id="rail-phase-text">HAZIRLANIYOR</span>
           </div>
-          <div class="rail-ip" id="rail-ip-text">LAN: --</div>
         </div>
       </nav>
 
       <!-- Main Viewport -->
       <main class="viewport">
-        <!-- TAB 1: DASHBOARD HUD -->
-        <section class="tab-view active" id="tab-dashboard">
-          <div class="hud-panel glass-card">
-            <div class="hud-header">
-              <div>
-                <span class="hud-kicker">GERÇEK ZAMANLI SİSTEM &amp; YAPAY ZEKÂ TELEMETRİSİ</span>
-                <div class="voice-banner-status" id="voice-status-banner">
-                  <span class="phase-pill" id="phase-pill">BEKLEMEDE</span>
-                  <span class="phase-detail" id="phase-detail">Hey KhaOS bekleniyor...</span>
-                </div>
-              </div>
-              <div class="hud-telemetry-mini">
-                <div class="mini-metric">
-                  <span class="mini-label">GPU</span>
-                  <span class="mini-val" id="gpu-mini-val">--% • --°C</span>
-                </div>
-                <div class="mini-metric">
-                  <span class="mini-label">VRAM</span>
-                  <span class="mini-val" id="vram-mini-val">-- / -- MB</span>
-                </div>
-                <div class="mini-metric">
-                  <span class="mini-label">PİL</span>
-                  <span class="mini-val" id="battery-mini-val">--</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="hud-canvas-wrap">
-              <canvas id="hud-canvas" width="940" height="270"></canvas>
-            </div>
-
-            <!-- Interactive Confirmation Bar -->
-            <div class="confirm-bar hidden" id="confirm-bar">
-              <div class="confirm-info">
-                <span class="confirm-tag">ONAY BEKLENİYOR</span>
-                <span class="confirm-text" id="confirm-text"></span>
-              </div>
-              <div class="confirm-actions">
-                <button class="btn-approve" onclick="submitTextCommand('Evet, onaylıyorum')">Onayla</button>
-                <button class="btn-reject" onclick="submitTextCommand('İptal et')">İptal Et</button>
-              </div>
-            </div>
-
-            <!-- Hardware Linear Strip -->
-            <div class="hw-bars-row">
-              <div class="hw-bar-block">
-                <div class="hw-bar-head">
-                  <span>İşlemci (CPU)</span>
-                  <span class="mono" id="bar-cpu-label">0% • 0 MHz</span>
-                </div>
-                <div class="segmented-bar"><div class="segmented-fill cyan" id="bar-cpu-fill"></div></div>
-              </div>
-              <div class="hw-bar-block">
-                <div class="hw-bar-head">
-                  <span>Grafik (GPU)</span>
-                  <span class="mono" id="bar-gpu-label">0% • 0 MHz</span>
-                </div>
-                <div class="segmented-bar"><div class="segmented-fill amber" id="bar-gpu-fill"></div></div>
-              </div>
-              <div class="hw-bar-block">
-                <div class="hw-bar-head">
-                  <span>Bellek (RAM)</span>
-                  <span class="mono" id="bar-ram-label">0% • 0 / 0 GB</span>
-                </div>
-                <div class="segmented-bar"><div class="segmented-fill violet" id="bar-ram-fill"></div></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Quick System Control Deck -->
-          <div class="quick-deck glass-card">
-            <div class="deck-group volume-group">
-              <button class="icon-btn" id="btn-mute-toggle" title="Sesi Kapat / Aç" onclick="toggleMuteAudio()">
-                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-              </button>
-              <div class="slider-wrap">
-                <span class="deck-label">Ses</span>
-                <input type="range" id="deck-volume-slider" min="0" max="100" value="50"
-                  oninput="previewVolume(this.value)" onchange="applyVolumeSlider(this.value)" />
-                <span class="mono deck-val" id="deck-volume-val">50%</span>
-              </div>
-            </div>
-
-            <div class="deck-sep"></div>
-
-            <div class="deck-group media-group">
-              <span class="deck-label">Medya</span>
-              <button class="icon-btn" title="Önceki Parça" onclick="runCoreAction('media.previous')">
-                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
-              </button>
-              <button class="icon-btn primary-icon" title="Oynat / Duraklat" onclick="runCoreAction('media.play_pause')">
-                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 14 12 6 20 6 4"/><line x1="17" y1="5" x2="17" y2="19"/><line x1="21" y1="5" x2="21" y2="19"/></svg>
-              </button>
-              <button class="icon-btn" title="Sonraki Parça" onclick="runCoreAction('media.next')">
-                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
-              </button>
-              <button class="icon-btn" title="Durdur" onclick="runCoreAction('media.stop')">
-                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
-              </button>
-            </div>
-
-            <div class="deck-sep"></div>
-
-            <div class="deck-group ai-actions-group">
-              <button class="deck-btn indigo" onclick="triggerVisionAnalyze()">
-                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-                <span>Ekranı Analiz Et</span>
-              </button>
-              <button class="deck-btn cyan" onclick="submitTextCommand('Günlük özetimi ve brifingimi ver')">
-                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                <span>Günlük Brifing</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- 4 Service & Engine Cards -->
-          <div class="cards-grid">
-            <div class="status-card glass-card" id="card-core">
-              <div class="card-top">
-                <span class="card-title">Core Sunucu</span>
-                <span class="conn-badge" id="badge-core">KAPALI</span>
-              </div>
-              <div class="card-primary mono" id="core-primary">WS :8765 / UDP :8766</div>
-              <div class="card-meta" id="core-meta">0 aksiyon • 0 kişi</div>
-            </div>
-
-            <div class="status-card glass-card" id="card-brain">
-              <div class="card-top">
-                <span class="card-title">Brain Ses &amp; Hafıza</span>
-                <span class="conn-badge" id="badge-brain">KAPALI</span>
-              </div>
-              <div class="card-primary mono" id="brain-primary">HTTP :8767</div>
-              <div class="card-meta" id="brain-meta">STT: -- • 0 hafıza</div>
-            </div>
-
-            <div class="status-card glass-card" id="card-phone">
-              <div class="card-top">
-                <span class="card-title">Telefon (KhaOS Pulse)</span>
-                <span class="conn-badge" id="badge-phone">BAĞLI DEĞİL</span>
-              </div>
-              <div class="card-primary mono" id="phone-primary">LAN: --</div>
-              <div class="card-meta" id="phone-meta">WebSocket cihazı bekleniyor</div>
-            </div>
-
-            <div class="status-card glass-card" id="card-llm">
-              <div class="card-top">
-                <span class="card-title" id="llm-card-title">LLM Motoru</span>
-                <span class="conn-badge" id="badge-llm">KAPALI</span>
-              </div>
-              <div class="card-primary mono" id="llm-primary">gemini-3.5-flash</div>
-              <div class="card-meta" id="llm-meta">Durum bekleniyor</div>
-            </div>
-          </div>
-
-          <!-- Live Transcript Preview + Quick Ask -->
-          <div class="live-strip glass-card">
-            <div class="live-turns" id="dashboard-live-turns">
-              <div class="turn-line muted">Son sesli komut ve KhaOS yanıtları burada canlı görünür...</div>
-            </div>
-            <form class="quick-ask-form" onsubmit="return handleAskSubmit(event, 'dash-ask-input')">
-              <input
-                type="text"
-                id="dash-ask-input"
-                placeholder="KhaOS'a komut yaz (örn: Ekranda ne hata var?, Yarın 10'da toplantı var not al, Spotify'ı aç)..."
-                autocomplete="off"
-              />
-              <button type="submit" class="btn-send">Gönder</button>
-            </form>
-          </div>
-        </section>
-
-        <!-- TAB 2: LIVE ASSISTANT & VISION -->
-        <section class="tab-view" id="tab-assistant">
+        <!-- TAB 1: LIVE ASSISTANT & VISION -->
+        <section class="tab-view active" id="tab-assistant">
           <div class="split-panel">
             <div class="glass-card chat-panel">
               <div class="panel-head">
@@ -453,14 +291,14 @@
               <h3>Hızlı İşlemler</h3>
               <p class="panel-sub">Tek tıkla KhaOS Brain üzerinden çalıştır</p>
               <div class="quick-chip-list">
-                <button class="quick-chip" onclick="submitTextCommand('Ses seviyesi kaç?')">Ses seviyesi kaç?</button>
-                <button class="quick-chip" onclick="submitTextCommand('Şu an ne çalıyor?')">Şu an ne çalıyor?</button>
+                <button class="quick-chip" onclick="submitTextCommand('Bugün hava nasıl?')">Bugün hava nasıl?</button>
+                <button class="quick-chip" onclick="submitTextCommand('Yarın hava nasıl olacak?')">Yarın hava durumu</button>
                 <button class="quick-chip" onclick="submitTextCommand('Günlük özetimi ve brifingimi ver')">Günlük brifing</button>
                 <button class="quick-chip" onclick="submitTextCommand('Dün neler yapmıştık?')">Dün ne yapmıştık?</button>
                 <button class="quick-chip" onclick="submitTextCommand('WhatsApp rehberindeki kişileri listele')">WhatsApp rehberi</button>
                 <button class="quick-chip" onclick="submitTextCommand('Açık pencereleri listele')">Açık pencereler</button>
                 <button class="quick-chip" onclick="runCoreAction('system.screenshot')">Ekran görüntüsü (Win)</button>
-                <button class="quick-chip" onclick="submitTextCommand('Sistem durumunu özetle')">Sistem durumu</button>
+                <button class="quick-chip" onclick="submitTextCommand('Ses seviyesi kaç?')">Ses seviyesi kaç?</button>
               </div>
 
               <div class="divider"></div>
@@ -470,7 +308,7 @@
           </div>
         </section>
 
-        <!-- TAB 3: MEMORY & NOTES -->
+        <!-- TAB 2: MEMORY & NOTES -->
         <section class="tab-view" id="tab-memory">
           <div class="glass-card memory-panel">
             <div class="panel-head wrap">
@@ -510,80 +348,134 @@
           </div>
         </section>
 
-        <!-- TAB 4: AI, VOICE & INTEGRATIONS SETTINGS -->
-        <section class="tab-view" id="tab-settings">
-          <div class="settings-grid">
-            <!-- LLM Engine Card -->
-            <div class="glass-card panel-card">
-              <div class="panel-head">
-                <div>
-                  <h3>Yapay Zekâ Motoru</h3>
-                  <p class="panel-sub">Katmanlı Groq (anlık hız) + Gemini (yedek/akıllı) veya yerel Ollama seç.</p>
-                </div>
+        <!-- TAB 3: AI ENGINE & MODELS -->
+        <section class="tab-view" id="tab-ai">
+          <div class="glass-card panel-card">
+            <div class="panel-head wrap">
+              <div>
+                <h2>Yapay Zekâ Motoru &amp; Modeller</h2>
+                <p class="panel-sub">Katmanlı Groq (anlık hız) + Gemini (yedek/ekran görme) veya yerel Ollama seç.</p>
+              </div>
+              <div class="google-badges">
+                <span class="status-pill" id="ai-active-badge">Motor: --</span>
                 <span class="status-pill" id="settings-key-badge">API Anahtarı: Kontrol ediliyor</span>
               </div>
-
-              <div class="field-group">
-                <label class="field-label">Aktif Sağlayıcı</label>
-                <div class="segmented-tabs full" id="provider-toggle">
-                  <button type="button" class="seg-tab" data-provider="groq" onclick="selectProvider('groq')">Groq LPU (Katmanlı)</button>
-                  <button type="button" class="seg-tab" data-provider="gemini" onclick="selectProvider('gemini')">Google Gemini</button>
-                  <button type="button" class="seg-tab" data-provider="ollama" onclick="selectProvider('ollama')">Ollama (Yerel)</button>
-                </div>
-              </div>
-
-              <div class="settings-two-col">
-                <div class="field-group">
-                  <label class="field-label" for="set-groq-model">Groq Modeli (Katman 1 • Ücretsiz)</label>
-                  <select id="set-groq-model">
-                    <option value="qwen/qwen3.8-27b">qwen/qwen3.8-27b (En Hızlı • Önerilen)</option>
-                    <option value="openai/gpt-oss-20b">openai/gpt-oss-20b (Hızlı)</option>
-                    <option value="openai/gpt-oss-120b">openai/gpt-oss-120b (Güçlü)</option>
-                  </select>
-                </div>
-                <div class="field-group">
-                  <label class="field-label" for="set-groq-key">Groq API Anahtarı (opsiyonel)</label>
-                  <input type="password" id="set-groq-key" placeholder="gsk_... (eklemek/değiştirmek için)" autocomplete="off" />
-                </div>
-              </div>
-
-              <div class="settings-two-col">
-                <div class="field-group">
-                  <label class="field-label" for="set-gemini-model">Gemini Modeli (Katman 2 / Yedek)</label>
-                  <select id="set-gemini-model">
-                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Ultra Hızlı)</option>
-                    <option value="gemini-3.5-flash">gemini-3.5-flash (Dengeli)</option>
-                    <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview (Yüksek Akıl)</option>
-                  </select>
-                </div>
-                <div class="field-group">
-                  <label class="field-label" for="set-gemini-key">Yeni Gemini API Anahtarı (opsiyonel)</label>
-                  <input type="password" id="set-gemini-key" placeholder="Değiştirmek için yeni anahtar girin..." autocomplete="off" />
-                </div>
-              </div>
-
-              <div class="settings-two-col">
-                <div class="field-group">
-                  <label class="field-label" for="set-ollama-model">Ollama Modeli</label>
-                  <input type="text" id="set-ollama-model" placeholder="qwen2.5:7b" />
-                </div>
-                <div class="field-group">
-                  <label class="field-label" for="set-ollama-url">Ollama URL</label>
-                  <input type="text" id="set-ollama-url" placeholder="http://127.0.0.1:11434" />
-                </div>
-              </div>
-
-              <label class="toggle-row">
-                <input type="checkbox" id="set-gemini-hybrid" checked />
-                <span>Hibrit Mod (Basit sohbetler Flash Lite, karmaşık analiz &amp; ekran görme Flash)</span>
-              </label>
             </div>
 
-            <!-- Voice, Wake & Memory Card -->
-            <div class="glass-card panel-card">
+            <div class="field-group">
+              <label class="field-label">Aktif Sağlayıcı</label>
+              <div class="segmented-tabs full" id="provider-toggle">
+                <button type="button" class="seg-tab" data-provider="groq" onclick="selectProvider('groq')">Groq LPU (Katmanlı)</button>
+                <button type="button" class="seg-tab" data-provider="gemini" onclick="selectProvider('gemini')">Google Gemini</button>
+                <button type="button" class="seg-tab" data-provider="ollama" onclick="selectProvider('ollama')">Ollama (Yerel)</button>
+              </div>
+            </div>
+
+            <div class="settings-two-col">
+              <div class="field-group">
+                <label class="field-label" for="set-groq-model">Groq Modeli (Katman 1 • Ücretsiz)</label>
+                <select id="set-groq-model">
+                  <option value="qwen/qwen3.8-27b">qwen/qwen3.8-27b (En Hızlı • Önerilen)</option>
+                  <option value="openai/gpt-oss-20b">openai/gpt-oss-20b (Hızlı)</option>
+                  <option value="openai/gpt-oss-120b">openai/gpt-oss-120b (Güçlü)</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="set-groq-key">Groq API Anahtarı (opsiyonel)</label>
+                <input type="password" id="set-groq-key" placeholder="gsk_... (eklemek/değiştirmek için)" autocomplete="off" />
+              </div>
+            </div>
+
+            <div class="settings-two-col">
+              <div class="field-group">
+                <label class="field-label" for="set-gemini-model">Gemini Modeli (Katman 2 / Yedek)</label>
+                <select id="set-gemini-model">
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Ultra Hızlı)</option>
+                  <option value="gemini-3.5-flash">gemini-3.5-flash (Dengeli)</option>
+                  <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview (Yüksek Akıl)</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="set-gemini-key">Yeni Gemini API Anahtarı (opsiyonel)</label>
+                <input type="password" id="set-gemini-key" placeholder="Değiştirmek için yeni anahtar girin..." autocomplete="off" />
+              </div>
+            </div>
+
+            <div class="settings-two-col">
+              <div class="field-group">
+                <label class="field-label" for="set-ollama-model">Ollama Modeli</label>
+                <input type="text" id="set-ollama-model" placeholder="qwen2.5:7b" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="set-ollama-url">Ollama URL</label>
+                <input type="text" id="set-ollama-url" placeholder="http://127.0.0.1:11434" />
+              </div>
+            </div>
+
+            <label class="toggle-row">
+              <input type="checkbox" id="set-gemini-hybrid" checked />
+              <span>Hibrit Mod (Basit sohbetler Flash Lite, karmaşık analiz &amp; ekran görme Flash)</span>
+            </label>
+
+            <label class="toggle-row">
+              <input type="checkbox" id="set-memory-enabled" checked />
+              <span>Otomatik SQLite FTS5 Epizodik Hafıza aktif olsun</span>
+            </label>
+
+            <div class="settings-actions">
+              <button type="button" class="btn-outline" onclick="saveBrainSettings(false)">Sadece Kaydet</button>
+              <button type="button" class="btn-send" onclick="saveBrainSettings(true)">Kaydet ve Yeniden Başlat</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: VOICE, AUDIO & LANGUAGE -->
+        <section class="tab-view" id="tab-voice">
+          <div class="settings-grid">
+            <!-- PC Volume & Media Controls -->
+            <div class="glass-card panel-card span-two">
               <div>
-                <h3>Ses, Uyandırma &amp; Hafıza</h3>
-                <p class="panel-sub">Türkçe STT, TTS sesi ve kalıcı bellek davranışları.</p>
+                <h3>Sistem Sesi &amp; Medya Kontrolü</h3>
+                <p class="panel-sub">Bilgisayar ses seviyesini ve çalan medyayı doğrudan buradan yönetin.</p>
+              </div>
+              <div class="quick-deck compact-deck">
+                <div class="deck-group volume-group">
+                  <button class="icon-btn" id="btn-mute-toggle" title="Sesi Kapat / Aç" onclick="toggleMuteAudio()">
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                  </button>
+                  <div class="slider-wrap">
+                    <span class="deck-label">Ses</span>
+                    <input type="range" id="deck-volume-slider" min="0" max="100" value="50"
+                      oninput="previewVolume(this.value)" onchange="applyVolumeSlider(this.value)" />
+                    <span class="mono deck-val" id="deck-volume-val">50%</span>
+                  </div>
+                </div>
+
+                <div class="deck-sep"></div>
+
+                <div class="deck-group media-group">
+                  <span class="deck-label">Medya</span>
+                  <button class="icon-btn" title="Önceki Parça" onclick="runCoreAction('media.previous')">
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+                  </button>
+                  <button class="icon-btn primary-icon" title="Oynat / Duraklat" onclick="runCoreAction('media.play_pause')">
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 14 12 6 20 6 4"/><line x1="17" y1="5" x2="17" y2="19"/><line x1="21" y1="5" x2="21" y2="19"/></svg>
+                  </button>
+                  <button class="icon-btn" title="Sonraki Parça" onclick="runCoreAction('media.next')">
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+                  </button>
+                  <button class="icon-btn" title="Durdur" onclick="runCoreAction('media.stop')">
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Voice, Wake & STT Settings -->
+            <div class="glass-card panel-card span-two">
+              <div>
+                <h3>Seslendirme (TTS), Uyandırma &amp; Mikrofon</h3>
+                <p class="panel-sub">KhaOS'un konuştuğu sesi, uyandırma yanıtını ve konuşma algılama hassasiyetini ayarlayın.</p>
               </div>
 
               <div class="settings-two-col">
@@ -647,23 +539,48 @@
                 </div>
               </div>
 
-              <div class="field-group">
-                <label class="field-label" for="set-weather-city">Hava Durumu Şehri (Varsayılan)</label>
-                <input type="text" id="set-weather-city" placeholder="İstanbul" maxlength="60" />
-              </div>
-
-              <label class="toggle-row">
-                <input type="checkbox" id="set-memory-enabled" checked />
-                <span>Otomatik SQLite FTS5 Epizodik Hafıza aktif olsun</span>
-              </label>
-
               <div class="settings-actions">
                 <button type="button" class="btn-outline" onclick="saveBrainSettings(false)">Sadece Kaydet</button>
                 <button type="button" class="btn-send" onclick="saveBrainSettings(true)">Kaydet ve Yeniden Başlat</button>
               </div>
             </div>
+          </div>
+        </section>
 
-            <!-- Google Workspace Integration Card -->
+        <!-- TAB 5: WHATSAPP, WEATHER CITY, APPS & GOOGLE -->
+        <section class="tab-view" id="tab-integrations">
+          <div class="devices-grid">
+            <div class="glass-card panel-card">
+              <h3>WhatsApp Rehberi (<span id="contacts-count">0</span>)</h3>
+              <p class="panel-sub">Sesle mesaj göndermek istediğiniz kişileri kaydedin.</p>
+              <form class="contact-add-form" onsubmit="return handleSaveContact(event)">
+                <input type="text" id="contact-name" placeholder="İsim (ör. abim)" required />
+                <input type="text" id="contact-phone" placeholder="Telefon (05XX...)" required />
+                <button type="submit" class="btn-send">Kaydet</button>
+              </form>
+              <div class="contacts-list" id="contacts-list"></div>
+            </div>
+
+            <div class="glass-card panel-card">
+              <div>
+                <h3>Hava Durumu Konumu</h3>
+                <p class="panel-sub">Ana sayfadaki anlık kart ve sesli hava durumu soruları için varsayılan şehir.</p>
+              </div>
+              <form class="contact-add-form" onsubmit="return saveWeatherCityFromSettings(event)">
+                <input type="text" id="set-weather-city" placeholder="İstanbul" maxlength="60" required />
+                <button type="submit" class="btn-send">Şehri Kaydet</button>
+              </form>
+
+              <div class="divider"></div>
+              <div class="panel-head">
+                <div>
+                  <h3>Uygulama Kısayolları (<span id="aliases-count">0</span>)</h3>
+                  <p class="panel-sub">Tıklayarak veya sesle ("Spotify aç") başlatabileceğiniz uygulamalar.</p>
+                </div>
+              </div>
+              <div class="aliases-wrap" id="aliases-wrap"></div>
+            </div>
+
             <div class="glass-card panel-card span-two">
               <div class="panel-head wrap">
                 <div>
@@ -685,7 +602,122 @@
           </div>
         </section>
 
-        <!-- TAB 5: SYSTEM, DEVICES & CONTACTS -->
+        <!-- TAB 6: SYSTEM & HARDWARE TELEMETRY -->
+        <section class="tab-view" id="tab-system">
+          <div class="hud-panel glass-card">
+            <div class="hud-header">
+              <div>
+                <span class="hud-kicker">DONANIM &amp; SERVİS TELEMETRİSİ</span>
+                <div class="sys-hw-banner" id="sys-hw-banner">Donanım bilgisi yükleniyor...</div>
+                <div class="voice-banner-status" id="voice-status-banner">
+                  <span class="phase-pill" id="phase-pill">BEKLEMEDE</span>
+                  <span class="phase-detail" id="phase-detail">Hey KhaOS bekleniyor...</span>
+                </div>
+              </div>
+              <div class="hud-telemetry-mini">
+                <div class="mini-metric">
+                  <span class="mini-label">GPU</span>
+                  <span class="mini-val" id="gpu-mini-val">--% • --°C</span>
+                </div>
+                <div class="mini-metric">
+                  <span class="mini-label">VRAM</span>
+                  <span class="mini-val" id="vram-mini-val">-- / -- MB</span>
+                </div>
+                <div class="mini-metric">
+                  <span class="mini-label">PİL</span>
+                  <span class="mini-val" id="battery-mini-val">--</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="hud-canvas-wrap">
+              <canvas id="hud-canvas" width="940" height="250"></canvas>
+            </div>
+
+            <div class="confirm-bar hidden" id="confirm-bar">
+              <div class="confirm-info">
+                <span class="confirm-tag">ONAY BEKLENİYOR</span>
+                <span class="confirm-text" id="confirm-text"></span>
+              </div>
+              <div class="confirm-actions">
+                <button class="btn-approve" onclick="submitTextCommand('Evet, onaylıyorum')">Onayla</button>
+                <button class="btn-reject" onclick="submitTextCommand('İptal et')">İptal Et</button>
+              </div>
+            </div>
+
+            <div class="hw-bars-row">
+              <div class="hw-bar-block">
+                <div class="hw-bar-head">
+                  <span>İşlemci (CPU)</span>
+                  <span class="mono" id="bar-cpu-label">0% • 0 MHz</span>
+                </div>
+                <div class="segmented-bar"><div class="segmented-fill cyan" id="bar-cpu-fill"></div></div>
+              </div>
+              <div class="hw-bar-block">
+                <div class="hw-bar-head">
+                  <span>Grafik (GPU)</span>
+                  <span class="mono" id="bar-gpu-label">0% • 0 MHz</span>
+                </div>
+                <div class="segmented-bar"><div class="segmented-fill amber" id="bar-gpu-fill"></div></div>
+              </div>
+              <div class="hw-bar-block">
+                <div class="hw-bar-head">
+                  <span>Bellek (RAM)</span>
+                  <span class="mono" id="bar-ram-label">0% • 0 / 0 GB</span>
+                </div>
+                <div class="segmented-bar"><div class="segmented-fill violet" id="bar-ram-fill"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4 Service Cards -->
+          <div class="cards-grid">
+            <div class="status-card glass-card" id="card-core">
+              <div class="card-top">
+                <span class="card-title">Core Sunucu</span>
+                <span class="conn-badge" id="badge-core">KAPALI</span>
+              </div>
+              <div class="card-primary mono" id="core-primary">WS :8765 / UDP :8766</div>
+              <div class="card-meta" id="core-meta">0 aksiyon • 0 kişi</div>
+            </div>
+
+            <div class="status-card glass-card" id="card-brain">
+              <div class="card-top">
+                <span class="card-title">Brain Ses &amp; Hafıza</span>
+                <span class="conn-badge" id="badge-brain">KAPALI</span>
+              </div>
+              <div class="card-primary mono" id="brain-primary">HTTP :8767</div>
+              <div class="card-meta" id="brain-meta">STT: -- • 0 hafıza</div>
+            </div>
+
+            <div class="status-card glass-card" id="card-phone">
+              <div class="card-top">
+                <span class="card-title">Telefon (KhaOS Pulse)</span>
+                <span class="conn-badge" id="badge-phone">BAĞLI DEĞİL</span>
+              </div>
+              <div class="card-primary mono" id="phone-primary">LAN: --</div>
+              <div class="card-meta" id="phone-meta">WebSocket cihazı bekleniyor</div>
+            </div>
+
+            <div class="status-card glass-card" id="card-llm">
+              <div class="card-top">
+                <span class="card-title" id="llm-card-title">LLM Motoru</span>
+                <span class="conn-badge" id="badge-llm">KAPALI</span>
+              </div>
+              <div class="card-primary mono" id="llm-primary">gemini-3.5-flash</div>
+              <div class="card-meta" id="llm-meta">Durum bekleniyor</div>
+            </div>
+          </div>
+
+          <div class="glass-card sys-startup-strip">
+            <label class="toggle-row">
+              <input type="checkbox" id="chk-startup" onchange="toggleStartup(this.checked)" />
+              <span>Windows başlangıcında arka planda otomatik çalıştır</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- TAB 7: PHONE & NETWORK -->
         <section class="tab-view" id="tab-devices">
           <div class="devices-grid">
             <div class="glass-card panel-card">
@@ -712,36 +744,11 @@
                   </div>
                 </div>
               </div>
-              <div class="divider"></div>
-              <label class="toggle-row">
-                <input type="checkbox" id="chk-startup" onchange="toggleStartup(this.checked)" />
-                <span>Windows başlangıcında arka planda otomatik çalıştır</span>
-              </label>
-            </div>
-
-            <div class="glass-card panel-card">
-              <h3>WhatsApp Rehberi (<span id="contacts-count">0</span>)</h3>
-              <form class="contact-add-form" onsubmit="return handleSaveContact(event)">
-                <input type="text" id="contact-name" placeholder="İsim (ör. abim)" required />
-                <input type="text" id="contact-phone" placeholder="Telefon (05XX...)" required />
-                <button type="submit" class="btn-send">Kaydet</button>
-              </form>
-              <div class="contacts-list" id="contacts-list"></div>
-            </div>
-
-            <div class="glass-card panel-card">
-              <div class="panel-head">
-                <div>
-                  <h3>Hızlı Uygulama Başlatıcı (<span id="aliases-count">0</span>)</h3>
-                  <p class="panel-sub">İzinli bir uygulama kısayoluna tıklayarak anında başlat.</p>
-                </div>
-              </div>
-              <div class="aliases-wrap" id="aliases-wrap"></div>
             </div>
           </div>
         </section>
 
-        <!-- TAB 6: ERRORS & LOGS -->
+        <!-- TAB 8: ERRORS & LOGS -->
         <section class="tab-view" id="tab-logs">
           <div class="glass-card logs-panel">
             <div class="panel-head wrap">
