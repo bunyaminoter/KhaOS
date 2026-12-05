@@ -58,7 +58,11 @@ def _make_tts(settings: BrainSettings, enabled: bool) -> TTSBackend:
         return NullTTS()
     if settings.tts_engine == "sapi":
         return WindowsSapiTTS()
-    return EdgeTTS(voice=settings.tts_voice)
+    return EdgeTTS(
+        voice=settings.tts_voice,
+        pitch=settings.tts_pitch,
+        rate=settings.tts_rate,
+    )
 
 
 async def _run_text_repl(agent: Agent, tts: TTSBackend | None) -> None:

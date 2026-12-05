@@ -527,6 +527,34 @@
 
               <div class="settings-two-col">
                 <div class="field-group">
+                  <div class="tone-slider-head">
+                    <label class="field-label" for="set-tts-pitch">Ses Tonu (Kalınlık / İncelik)</label>
+                    <span class="mono tone-val" id="tts-pitch-val">0 Hz (Doğal)</span>
+                  </div>
+                  <input type="range" id="set-tts-pitch" min="-25" max="20" step="1" value="0" oninput="updateToneReadout()" />
+                </div>
+                <div class="field-group">
+                  <div class="tone-slider-head">
+                    <label class="field-label" for="set-tts-rate">Konuşma Hızı</label>
+                    <span class="mono tone-val" id="tts-rate-val">0% (Normal)</span>
+                  </div>
+                  <input type="range" id="set-tts-rate" min="-20" max="25" step="1" value="0" oninput="updateToneReadout()" />
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label">Hazır Ton Profilleri</label>
+                <div class="tone-presets">
+                  <button type="button" class="tone-preset-btn" onclick="applyTonePreset(0, 0)">Doğal</button>
+                  <button type="button" class="tone-preset-btn" onclick="applyTonePreset(-6, 2)">JARVIS (Tok)</button>
+                  <button type="button" class="tone-preset-btn" onclick="applyTonePreset(-14, -6)">Ultron (Derin / Kalın)</button>
+                  <button type="button" class="tone-preset-btn" onclick="applyTonePreset(2, 12)">Dinamik / Hızlı</button>
+                  <button type="button" class="btn-outline small" onclick="previewSelectedVoice()" title="Seçili ses ve tonu dinle">Tonla Dinle</button>
+                </div>
+              </div>
+
+              <div class="settings-two-col">
+                <div class="field-group">
                   <label class="field-label" for="set-language">Algılama Dili</label>
                   <select id="set-language">
                     <option value="tr">Türkçe (tr)</option>

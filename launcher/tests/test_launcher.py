@@ -374,6 +374,8 @@ def test_local_ui_server_auth_snapshot_and_logs(tmp_path: Path, monkeypatch) -> 
                 'id="tab-system"',
                 'id="tab-devices"',
                 'id="tab-logs"',
+                'id="set-tts-pitch"',
+                'id="set-tts-rate"',
             ):
                 assert tab_id in html
     finally:
@@ -457,7 +459,14 @@ def test_local_ui_server_brain_settings_memory_and_core_allowlist(tmp_path: Path
         # 2) POST /api/brain_settings updates settings while preserving existing keys
         req_post = urllib.request.Request(
             f"{srv.index_url}api/brain_settings",
-            data=json.dumps({"provider": "groq", "groq_model": "llama-3.1-8b-instant", "gemini_model": "gemini-3.5-flash-lite", "memory_enabled": False}).encode("utf-8"),
+            data=json.dumps({
+                "provider": "groq",
+                "groq_model": "llama-3.1-8b-instant",
+                "gemini_model": "gemini-3.5-flash-lite",
+                "tts_pitch": "-14Hz",
+                "tts_rate": "-6%",
+                "memory_enabled": False,
+            }).encode("utf-8"),
             headers=headers,
             method="POST",
         )
@@ -468,6 +477,8 @@ def test_local_ui_server_brain_settings_memory_and_core_allowlist(tmp_path: Path
         assert saved_brain["provider"] == "groq"
         assert saved_brain["groq_model"] == "llama-3.1-8b-instant"
         assert saved_brain["gemini_model"] == "gemini-3.5-flash-lite"
+        assert saved_brain["tts_pitch"] == "-14Hz"
+        assert saved_brain["tts_rate"] == "-6%"
         assert saved_brain["memory_enabled"] is False
         assert saved_brain["gemini_api_key"] == secret_key
         assert saved_brain["groq_api_key"] == groq_secret

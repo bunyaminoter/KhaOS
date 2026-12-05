@@ -2055,3 +2055,41 @@ select:focus {
 .compact-deck {
   margin-top: 6px;
 }
+
+.tone-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tone-val {
+  font-size: 11.5px;
+  color: var(--cyan);
+  font-weight: 600;
+}
+
+.tone-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tone-preset-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.tone-preset-btn:hover {
+  border-color: rgba(6, 182, 212, 0.5);
+  color: #e0f2fe;
+  background: rgba(6, 182, 212, 0.14);
+}

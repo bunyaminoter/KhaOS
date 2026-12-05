@@ -11,6 +11,8 @@ from khaos_brain.audio.tts import (
     EdgeTTS,
     NullTTS,
     WakeAckSpeaker,
+    normalize_tts_pitch,
+    normalize_tts_rate,
     pcm_to_wav_bytes,
     trim_pcm_silence,
 )
@@ -69,3 +71,30 @@ async def test_edge_tts_retries_and_uses_offline_fallback(monkeypatch) -> None:
     tts_off = EdgeTTS(offline_fallback=lambda txt: offline_calls.append(txt) or True)
     await tts_off.say("Bağlantı yok")
     assert offline_calls == ["Bağlantı yok"]
+
+
+async def test_edge_tts_normalizes_and_forwards_pitch_and_rate(monkeypatch) -> None:
+    import edge_tts
+
+    assert normalize_tts_pitch("-14") == "-14Hz"
+    assert normalize_tts_pitch("-99Hz") == "-25Hz"
+    assert normalize_tts_pitch("bad") == "+0Hz"
+    assert normalize_tts_rate(12) == "+12%"
+    assert normalize_tts_rate("-60%") == "-25%"
+
+    captured: list[dict[str, str]] = []
+
+    class _FakeCommunicate:
+        def __init__(self, text: str, voice: str, *, pitch: str = "+0Hz", rate: str = "+0%") -> None:
+            captured.append({"text": text, "voice": voice, "pitch": pitch, "rate": rate})
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"fake-mp3"}
+
+    monkeypatch.setattr(edge_tts, "Communicate", _FakeCommunicate)
+    tts = EdgeTTS(voice="tr-TR-AhmetNeural", pitch="-14Hz", rate="-6%")
+    audio = await tts.synthesize_mp3("Merhaba")
+    assert audio == b"fake-mp3"
+    assert captured == [
+        {"text": "Merhaba", "voice": "tr-TR-AhmetNeural", "pitch": "-14Hz", "rate": "-6%"}
+    ]

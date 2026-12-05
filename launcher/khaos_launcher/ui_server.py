@@ -65,6 +65,8 @@ _BRAIN_ALLOWED_FIELDS = (
     "wake_ack_phrase",
     "tts_engine",
     "tts_voice",
+    "tts_pitch",
+    "tts_rate",
     "language",
     "stt_model",
     "silence_ms",
@@ -72,6 +74,27 @@ _BRAIN_ALLOWED_FIELDS = (
 )
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _VOICE_ID_RE = re.compile(r"^[a-z]{2,3}-[A-Z]{2}-[A-Za-z0-9]+$")
+
+
+def _sanitize_signed_unit(value: Any, suffix: str, *, lo: int = -25, hi: int = 25) -> str:
+    if value is None:
+        return f"+0{suffix}"
+    raw = str(value).strip()
+    if raw.lower().endswith(suffix.lower()):
+        raw = raw[: -len(suffix)].strip()
+    try:
+        num = max(lo, min(hi, int(raw)))
+    except (TypeError, ValueError):
+        return f"+0{suffix}"
+    return f"{num:+d}{suffix}"
+
+
+def _sanitize_hz(value: Any) -> str:
+    return _sanitize_signed_unit(value, "Hz", lo=-25, hi=25)
+
+
+def _sanitize_pct(value: Any) -> str:
+    return _sanitize_signed_unit(value, "%", lo=-25, hi=25)
 _TTS_VOICES: tuple[dict[str, str], ...] = (
     {"id": "tr-TR-EmelNeural", "label": "Emel (Türkçe • Kadın)", "gender": "Female", "group": "native"},
     {"id": "tr-TR-AhmetNeural", "label": "Ahmet (Türkçe • Erkek)", "gender": "Male", "group": "native"},
@@ -241,6 +264,8 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                         "wake_ack_phrase": str(raw.get("wake_ack_phrase") or "Efendim?"),
                         "tts_engine": str(raw.get("tts_engine") or "edge"),
                         "tts_voice": str(raw.get("tts_voice") or "tr-TR-EmelNeural"),
+                        "tts_pitch": _sanitize_hz(raw.get("tts_pitch")),
+                        "tts_rate": _sanitize_pct(raw.get("tts_rate")),
                         "language": str(raw.get("language") or "tr"),
                         "stt_model": str(raw.get("stt_model") or "large-v3-turbo"),
                         "silence_ms": int(raw.get("silence_ms") or 850),
@@ -418,6 +443,10 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                     continue
                 if field in {"memory_enabled", "gemini_hybrid_routing"}:
                     existing[field] = bool(body[field])
+                elif field == "tts_pitch":
+                    existing[field] = _sanitize_hz(body[field])
+                elif field == "tts_rate":
+                    existing[field] = _sanitize_pct(body[field])
                 elif field == "silence_ms":
                     try:
                         existing[field] = max(400, min(4000, int(body[field])))
@@ -538,8 +567,10 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
             if not _VOICE_ID_RE.match(voice):
                 self._send_json(400, {"ok": False, "error": "Geçersiz ses kimliği"})
                 return
+            pitch = _sanitize_hz(body.get("pitch"))
+            rate = _sanitize_pct(body.get("rate"))
             preview_text = (
-                str(body.get("text") or "Merhaba, ben KhaOS. Bu sesle konuşmamı ister misin?").strip()[:160]
+                str(body.get("text") or "Merhaba, ben KhaOS. Bu ses tonuyla konuşmamı ister misin?").strip()[:160]
                 or "Merhaba, ben KhaOS."
             )
             try:
@@ -551,17 +582,17 @@ class _UIRequestHandler(BaseHTTPRequestHandler):
                 snippet = (
                     "import asyncio, sys; "
                     "from khaos_brain.audio.tts import EdgeTTS; "
-                    "asyncio.run(EdgeTTS(voice=sys.argv[1]).say(sys.argv[2]))"
+                    "asyncio.run(EdgeTTS(voice=sys.argv[1], pitch=sys.argv[2], rate=sys.argv[3]).say(sys.argv[4]))"
                 )
                 subprocess.Popen(
-                    [str(brain_py), "-c", snippet, voice, preview_text],
+                    [str(brain_py), "-c", snippet, voice, pitch, rate, preview_text],
                     cwd=str(self._ui.manager.repo_root / "brain"),
                     creationflags=_CREATE_NO_WINDOW,
                 )
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error": str(exc)})
                 return
-            self._send_json(200, {"ok": True, "voice": voice})
+            self._send_json(200, {"ok": True, "voice": voice, "pitch": pitch, "rate": rate})
             return
 
         self._send_json(404, {"ok": False, "error": "Unknown API action"})

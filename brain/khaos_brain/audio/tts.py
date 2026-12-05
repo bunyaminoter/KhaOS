@@ -121,6 +121,32 @@ def speak_offline_windows_sync(text: str) -> bool:
         return False
 
 
+def _parse_clamped_int(value: str | int | None, suffix: str, *, lo: int = -25, hi: int = 25) -> str:
+    if value is None:
+        return f"+0{suffix}"
+    if isinstance(value, int):
+        n = max(lo, min(hi, value))
+        return f"{n:+d}{suffix}"
+    raw = str(value).strip()
+    if raw.lower().endswith(suffix.lower()):
+        raw = raw[: -len(suffix)].strip()
+    try:
+        n = max(lo, min(hi, int(raw)))
+    except ValueError:
+        return f"+0{suffix}"
+    return f"{n:+d}{suffix}"
+
+
+def normalize_tts_pitch(value: str | int | None) -> str:
+    """Normalize EdgeTTS pitch string into a clamped '±NHz' value."""
+    return _parse_clamped_int(value, "Hz", lo=-25, hi=25)
+
+
+def normalize_tts_rate(value: str | int | None) -> str:
+    """Normalize EdgeTTS speaking rate string into a clamped '±N%' value."""
+    return _parse_clamped_int(value, "%", lo=-25, hi=25)
+
+
 class EdgeTTS:
     """Natural Turkish TTS via Microsoft Edge online neural voices with retry & offline fallback."""
 
@@ -128,15 +154,24 @@ class EdgeTTS:
         self,
         voice: str = "tr-TR-EmelNeural",
         *,
+        pitch: str | int = "+0Hz",
+        rate: str | int = "+0%",
         offline_fallback: Callable[[str], bool] | None = None,
     ) -> None:
         self.voice = voice
+        self.pitch = normalize_tts_pitch(pitch)
+        self.rate = normalize_tts_rate(rate)
         self._offline_fallback = offline_fallback or speak_offline_windows_sync
 
     async def _stream_mp3_once(self, text: str) -> bytes:
         import edge_tts
 
-        communicate = edge_tts.Communicate(text, self.voice)
+        communicate = edge_tts.Communicate(
+            text,
+            self.voice,
+            pitch=self.pitch,
+            rate=self.rate,
+        )
         chunks = bytearray()
         async for item in communicate.stream():
             if item.get("type") == "audio":

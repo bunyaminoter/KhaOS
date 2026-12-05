@@ -606,6 +606,11 @@ async function refreshBrainSettings() {
   document.getElementById('set-wake-ack').value = s.wake_ack_phrase || 'Efendim?';
   document.getElementById('set-tts-engine').value = s.tts_engine || 'edge';
   document.getElementById('set-tts-voice').value = s.tts_voice || 'tr-TR-EmelNeural';
+  const pitchEl = document.getElementById('set-tts-pitch');
+  if (pitchEl) pitchEl.value = String(parseInt(String(s.tts_pitch || '0'), 10) || 0);
+  const rateEl = document.getElementById('set-tts-rate');
+  if (rateEl) rateEl.value = String(parseInt(String(s.tts_rate || '0'), 10) || 0);
+  updateToneReadout();
   document.getElementById('set-language').value = s.language || 'tr';
   document.getElementById('set-stt-model').value = s.stt_model || 'large-v3-turbo';
   document.getElementById('set-silence-ms').value = String(s.silence_ms || 850);
@@ -641,6 +646,8 @@ async function saveBrainSettings(restartAfter) {
     wake_ack_phrase: document.getElementById('set-wake-ack').value.trim() || 'Efendim?',
     tts_engine: document.getElementById('set-tts-engine').value,
     tts_voice: document.getElementById('set-tts-voice').value,
+    tts_pitch: formatSignedHz(document.getElementById('set-tts-pitch')?.value || 0),
+    tts_rate: formatSignedPct(document.getElementById('set-tts-rate')?.value || 0),
     language: document.getElementById('set-language').value,
     stt_model: document.getElementById('set-stt-model').value,
     silence_ms: parseInt(document.getElementById('set-silence-ms').value, 10) || 850,
@@ -680,11 +687,48 @@ async function connectGoogleWorkspace() {
   }
 }
 
+function formatSignedHz(val) {
+  const n = Math.max(-25, Math.min(25, parseInt(String(val), 10) || 0));
+  return `${n >= 0 ? '+' : ''}${n}Hz`;
+}
+
+function formatSignedPct(val) {
+  const n = Math.max(-25, Math.min(25, parseInt(String(val), 10) || 0));
+  return `${n >= 0 ? '+' : ''}${n}%`;
+}
+
+function updateToneReadout() {
+  const pEl = document.getElementById('set-tts-pitch');
+  const rEl = document.getElementById('set-tts-rate');
+  const pOut = document.getElementById('tts-pitch-val');
+  const rOut = document.getElementById('tts-rate-val');
+  if (pEl && pOut) {
+    const p = parseInt(pEl.value, 10) || 0;
+    const tag = p <= -10 ? 'Çok Kalın / Ultron' : p <= -4 ? 'Tok' : p >= 6 ? 'İnce' : 'Doğal';
+    pOut.textContent = `${p > 0 ? '+' : ''}${p} Hz (${tag})`;
+  }
+  if (rEl && rOut) {
+    const r = parseInt(rEl.value, 10) || 0;
+    const tag = r <= -5 ? 'Ağır / Dramatik' : r >= 8 ? 'Hızlı' : 'Normal';
+    rOut.textContent = `${r > 0 ? '+' : ''}${r}% (${tag})`;
+  }
+}
+
+function applyTonePreset(pitchHz, ratePct) {
+  const pEl = document.getElementById('set-tts-pitch');
+  const rEl = document.getElementById('set-tts-rate');
+  if (pEl) pEl.value = String(pitchHz);
+  if (rEl) rEl.value = String(ratePct);
+  updateToneReadout();
+}
+
 async function previewSelectedVoice() {
   const voice = document.getElementById('set-tts-voice').value;
   if (!voice) return;
+  const pitch = formatSignedHz(document.getElementById('set-tts-pitch')?.value || 0);
+  const rate = formatSignedPct(document.getElementById('set-tts-rate')?.value || 0);
   showToast('Ses örneği oynatılıyor...');
-  const { status, data } = await apiPost('/api/action/preview_voice', { voice });
+  const { status, data } = await apiPost('/api/action/preview_voice', { voice, pitch, rate });
   if (status >= 400 || data?.ok === false) {
     showToast(data?.error || 'Ses önizlenemedi');
   }

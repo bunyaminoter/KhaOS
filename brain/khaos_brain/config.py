@@ -131,6 +131,8 @@ class BrainSettings(BaseModel):
     ptt_hotkey: str = "<ctrl>+<alt>+k"
     tts_engine: Literal["edge", "sapi"] = "edge"
     tts_voice: str = "tr-TR-EmelNeural"
+    tts_pitch: str = "+0Hz"
+    tts_rate: str = "+0%"
     silence_ms: int = 850
     max_record_s: float = 12.0
     mic_device: int | str | None = None
